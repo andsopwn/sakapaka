@@ -1,0 +1,42 @@
+name: sakapaka
+options:
+  bundleIdPrefix: com.sakapaka
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+    MACOSX_DEPLOYMENT_TARGET: 14.0
+targets:
+  sakapaka:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: sakapaka
+      - path: Resources
+        buildPhase: resources
+        type: folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sakapaka.app
+        PRODUCT_NAME: sakapaka
+        INFOPLIST_FILE: sakapaka/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+    entitlements:
+      path: sakapaka/sakapaka.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+  sakapakaTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: sakapakaTests
+    dependencies:
+      - target: sakapaka
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sakapaka.tests
+        GENERATE_INFOPLIST_FILE: YES
