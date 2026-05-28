@@ -223,7 +223,7 @@ enum MenuBarPresentation {
     private static func drawLabels(upload: String, download: String, size: NSSize) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 5.5, weight: .medium),
-            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)
+            .foregroundColor: NSColor.white.withAlphaComponent(0.92)
         ]
 
         NSAttributedString(string: upload, attributes: attributes)

@@ -74,6 +74,14 @@ enum PetMischiefOverlayLayout {
             return CGSize(width: 44, height: 38)
         case .peek:
             return CGSize(width: 1, height: 1)
+        case .ball:
+            return CGSize(width: 38, height: 38)
+        case .bone:
+            return CGSize(width: 54, height: 28)
+        case .tug:
+            return CGSize(width: 58, height: 34)
+        case .treat:
+            return CGSize(width: 34, height: 42)
         }
     }
 
@@ -85,6 +93,8 @@ enum PetMischiefOverlayLayout {
             return 12.0
         case .peek:
             return 0.1
+        case .ball, .bone, .tug, .treat:
+            return 3.0
         }
     }
 
@@ -96,6 +106,14 @@ enum PetMischiefOverlayLayout {
             return CGPoint(x: petFrame.midX - size.width / 2, y: petFrame.minY - size.height * 0.2)
         case .peek:
             return petFrame.origin
+        case .ball:
+            return CGPoint(x: petFrame.midX - size.width / 2, y: petFrame.maxY - size.height * 0.8)
+        case .bone:
+            return CGPoint(x: petFrame.midX - size.width / 2, y: petFrame.minY + petFrame.height * 0.18)
+        case .tug:
+            return CGPoint(x: petFrame.midX + petFrame.width * 0.06, y: petFrame.midY - size.height / 2)
+        case .treat:
+            return CGPoint(x: petFrame.midX - size.width / 2, y: petFrame.maxY - size.height * 0.9)
         }
     }
 }
@@ -112,6 +130,14 @@ private struct PetMischiefOverlayView: View {
                 PoopOverlayView()
             case .peek:
                 EmptyView()
+            case .ball:
+                BallOverlayView()
+            case .bone:
+                BoneOverlayView()
+            case .tug:
+                TugToyOverlayView()
+            case .treat:
+                TreatOverlayView()
             }
         }
         .drawingGroup()
@@ -193,5 +219,101 @@ private struct PoopOverlayView: View {
                 .frame(width: 2, height: 2)
                 .offset(x: 6, y: 6)
         }
+    }
+}
+
+private struct BallOverlayView: View {
+    var body: some View {
+        Circle()
+            .fill(Color(red: 0.92, green: 0.08, blue: 0.07))
+            .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 2))
+            .overlay(
+                Path { path in
+                    path.move(to: CGPoint(x: 7, y: 22))
+                    path.addCurve(to: CGPoint(x: 31, y: 14), control1: CGPoint(x: 15, y: 13), control2: CGPoint(x: 23, y: 25))
+                }
+                .stroke(Color.white.opacity(0.85), lineWidth: 2)
+            )
+            .padding(3)
+    }
+}
+
+private struct BoneOverlayView: View {
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(Color(red: 0.96, green: 0.82, blue: 0.52))
+                .frame(width: 42, height: 12)
+            HStack(spacing: 28) {
+                VStack(spacing: -2) {
+                    Circle().frame(width: 12, height: 12)
+                    Circle().frame(width: 12, height: 12)
+                }
+                VStack(spacing: -2) {
+                    Circle().frame(width: 12, height: 12)
+                    Circle().frame(width: 12, height: 12)
+                }
+            }
+            .foregroundStyle(Color(red: 0.96, green: 0.82, blue: 0.52))
+        }
+        .overlay(BoneOutlineShape().stroke(Color.black.opacity(0.65), lineWidth: 2))
+        .padding(2)
+    }
+}
+
+private struct BoneOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRoundedRect(in: rect.insetBy(dx: 4, dy: 8), cornerSize: CGSize(width: 7, height: 7))
+        path.addEllipse(in: CGRect(x: rect.minX + 1, y: rect.minY + 3, width: 14, height: 14))
+        path.addEllipse(in: CGRect(x: rect.minX + 1, y: rect.maxY - 17, width: 14, height: 14))
+        path.addEllipse(in: CGRect(x: rect.maxX - 15, y: rect.minY + 3, width: 14, height: 14))
+        path.addEllipse(in: CGRect(x: rect.maxX - 15, y: rect.maxY - 17, width: 14, height: 14))
+        return path
+    }
+}
+
+private struct TugToyOverlayView: View {
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(Color(red: 0.12, green: 0.27, blue: 0.85))
+                .frame(width: 46, height: 9)
+                .rotationEffect(.degrees(-12))
+            Capsule()
+                .fill(Color(red: 0.9, green: 0.1, blue: 0.12))
+                .frame(width: 46, height: 5)
+                .rotationEffect(.degrees(-12))
+            Circle()
+                .fill(Color(red: 0.12, green: 0.27, blue: 0.85))
+                .frame(width: 15, height: 15)
+                .offset(x: -23, y: 6)
+            Circle()
+                .fill(Color(red: 0.9, green: 0.1, blue: 0.12))
+                .frame(width: 15, height: 15)
+                .offset(x: 23, y: -6)
+        }
+    }
+}
+
+private struct TreatOverlayView: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(Color(red: 0.62, green: 0.36, blue: 0.12))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.7), lineWidth: 2))
+            .overlay(
+                VStack(spacing: 5) {
+                    HStack(spacing: 5) {
+                        Circle().frame(width: 4, height: 4)
+                        Circle().frame(width: 4, height: 4)
+                    }
+                    HStack(spacing: 5) {
+                        Circle().frame(width: 4, height: 4)
+                        Circle().frame(width: 4, height: 4)
+                    }
+                }
+                .foregroundStyle(Color(red: 0.2, green: 0.12, blue: 0.05))
+            )
+            .padding(4)
     }
 }

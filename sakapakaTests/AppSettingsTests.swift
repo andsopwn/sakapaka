@@ -19,7 +19,14 @@ final class AppSettingsTests: XCTestCase {
     }
 
     func testActiveMischiefKindsDoNotIncludeFootprints() {
-        XCTAssertEqual(PetMischief.allCases.map(\.rawValue), ["pizza", "poop", "peek"])
+        XCTAssertEqual(
+            PetMischief.allCases.map(\.rawValue),
+            ["pizza", "poop", "peek", "ball", "bone", "tug", "treat"]
+        )
+    }
+
+    func testSettingsViewSplitsMajorControlsIntoTabs() {
+        XCTAssertEqual(SettingsView.SettingsSectionTab.allCases.map(\.title), ["General", "Character", "Mischief"])
     }
 
     func testSettingsViewLimitsSamplingIntervalToFastRange() {

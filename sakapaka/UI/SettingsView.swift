@@ -4,11 +4,60 @@ struct SettingsView: View {
     static let samplingIntervalRange = AppSettings.samplingIntervalRange
     static let samplingIntervalStep = AppSettings.samplingIntervalStep
 
+    enum SettingsSectionTab: String, CaseIterable, Identifiable {
+        case general
+        case character
+        case mischief
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .general:
+                return "General"
+            case .character:
+                return "Character"
+            case .mischief:
+                return "Mischief"
+            }
+        }
+    }
+
+    struct CharacterOption: Identifiable, Equatable {
+        let id: String
+        let displayName: String
+    }
+
     @ObservedObject var settingsStore: AppSettingsStore
+    private let characterOptions: [CharacterOption]
+
+    init(
+        settingsStore: AppSettingsStore,
+        characterOptions: [CharacterOption] = SettingsView.bundledCharacterOptions()
+    ) {
+        self.settingsStore = settingsStore
+        self.characterOptions = characterOptions
+    }
 
     var body: some View {
+        TabView {
+            generalSettings
+                .tabItem { Label(SettingsSectionTab.general.title, systemImage: "gearshape") }
+                .tag(SettingsSectionTab.general)
+            characterSettings
+                .tabItem { Label(SettingsSectionTab.character.title, systemImage: "pawprint") }
+                .tag(SettingsSectionTab.character)
+            mischiefSettings
+                .tabItem { Label(SettingsSectionTab.mischief.title, systemImage: "sparkles") }
+                .tag(SettingsSectionTab.mischief)
+        }
+        .padding()
+        .frame(width: 420, height: 430)
+    }
+
+    private var generalSettings: some View {
         Form {
-            Section("Metrics") {
+            Section("Menu Bar") {
                 Stepper(
                     "Sampling: \(settingsStore.settings.samplingIntervalSeconds, specifier: "%.1f")s",
                     value: samplingInterval,
@@ -21,13 +70,30 @@ struct SettingsView: View {
                 }
             }
 
+            Section("App") {
+                Toggle("Launch at login", isOn: launchAtLogin)
+            }
+        }
+    }
+
+    private var characterSettings: some View {
+        Form {
             Section("Character") {
+                Picker("Character", selection: selectedCharacterID) {
+                    ForEach(effectiveCharacterOptions) { character in
+                        Text(character.displayName).tag(character.id)
+                    }
+                }
+                .pickerStyle(.menu)
+
                 Toggle("Floating pet", isOn: floatingPetEnabled)
                 Toggle("Always on top", isOn: floatingPetAlwaysOnTop)
                 Toggle("System reactions", isOn: systemReactionsEnabled)
                 Toggle("Cursor awareness", isOn: cursorAwarenessEnabled)
                 Toggle("Sleep when idle", isOn: sleepWhenIdleEnabled)
+            }
 
+            Section("Motion") {
                 HStack {
                     Text("Scale")
                     Slider(value: characterScale, in: 0.5...2.0, step: 0.05)
@@ -44,7 +110,11 @@ struct SettingsView: View {
                         .frame(width: 40, alignment: .trailing)
                 }
             }
+        }
+    }
 
+    private var mischiefSettings: some View {
+        Form {
             Section("Mischief") {
                 Toggle("Mischief mode", isOn: mischiefEnabled)
 
@@ -54,8 +124,33 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding()
-        .frame(width: 380)
+    }
+
+    private var effectiveCharacterOptions: [CharacterOption] {
+        if characterOptions.contains(where: { $0.id == settingsStore.settings.selectedCharacterID }) {
+            return characterOptions
+        }
+        return [
+            CharacterOption(
+                id: settingsStore.settings.selectedCharacterID,
+                displayName: settingsStore.settings.selectedCharacterID
+            )
+        ] + characterOptions
+    }
+
+    static func bundledCharacterOptions() -> [CharacterOption] {
+        guard let rootURL = CharacterLoader.bundledCharactersRoot(in: .main),
+              let characters = try? CharacterLoader().loadCharacters(from: rootURL),
+              !characters.isEmpty else {
+            return [
+                CharacterOption(id: "gunter", displayName: "Gunter"),
+                CharacterOption(id: "dog", displayName: "Dog")
+            ]
+        }
+
+        return characters.map {
+            CharacterOption(id: $0.manifest.id, displayName: $0.manifest.displayName)
+        }
     }
 
     private var samplingInterval: Binding<Double> {
@@ -87,6 +182,22 @@ struct SettingsView: View {
             settingsStore.settings.floatingPetEnabled
         } set: { value in
             update { $0.floatingPetEnabled = value }
+        }
+    }
+
+    private var launchAtLogin: Binding<Bool> {
+        Binding {
+            settingsStore.settings.launchAtLogin
+        } set: { value in
+            update { $0.launchAtLogin = value }
+        }
+    }
+
+    private var selectedCharacterID: Binding<String> {
+        Binding {
+            settingsStore.settings.selectedCharacterID
+        } set: { value in
+            update { $0.selectedCharacterID = value }
         }
     }
 

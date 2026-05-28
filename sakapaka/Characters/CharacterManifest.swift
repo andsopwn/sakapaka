@@ -17,6 +17,10 @@ enum CharacterAction: String, Codable, CaseIterable, Equatable, Sendable {
     case curious
     case peek
     case pizza
+    case ball
+    case bone
+    case tug
+    case treat
 }
 
 struct CharacterSize: Codable, Equatable {
@@ -62,8 +66,8 @@ enum CharacterActionAssetResolver {
             return [.react, .idle]
         case .sleep:
             return [.sleep, .idle]
-        case .hot, .busy, .curious, .peek, .pizza:
-            return [action, .react, .idle]
+        case .hot, .busy, .curious, .peek, .pizza, .ball, .bone, .tug, .treat:
+            return [action, .curious, .react, .idle]
         }
     }
 }

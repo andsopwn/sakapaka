@@ -84,7 +84,10 @@ final class PetWindowPolicyTests: XCTestCase {
         settings.mischiefEnabled = true
         settings.enabledMischiefs = PetMischief.allCases
 
-        XCTAssertEqual(PetMischiefPolicy.availableKinds(settings: settings).map(\.rawValue), ["pizza", "poop", "peek"])
+        XCTAssertEqual(
+            PetMischiefPolicy.availableKinds(settings: settings).map(\.rawValue),
+            ["pizza", "poop", "peek", "ball", "bone", "tug", "treat"]
+        )
     }
 
     func testSystemReactionPolicyPrefersTemperatureThenCPUThenNetwork() {
@@ -168,6 +171,10 @@ final class PetWindowPolicyTests: XCTestCase {
 
     func testMischiefOverlaySupportsRemainingKinds() {
         XCTAssertEqual(PetMischiefOverlayLayout.size(for: .pizza), CGSize(width: 48, height: 48))
+        XCTAssertEqual(PetMischiefOverlayLayout.size(for: .ball), CGSize(width: 38, height: 38))
+        XCTAssertEqual(PetMischiefOverlayLayout.size(for: .bone), CGSize(width: 54, height: 28))
+        XCTAssertEqual(PetMischiefOverlayLayout.size(for: .tug), CGSize(width: 58, height: 34))
+        XCTAssertEqual(PetMischiefOverlayLayout.size(for: .treat), CGSize(width: 34, height: 42))
         XCTAssertEqual(PetMischiefOverlayLayout.lifetime(for: .poop), 12)
     }
 

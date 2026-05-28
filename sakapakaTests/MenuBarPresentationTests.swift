@@ -167,6 +167,22 @@ final class MenuBarPresentationTests: XCTestCase {
         XCTAssertEqual(points.downloadLabel, "5.1 MB/s")
     }
 
+    @MainActor
+    func testNetworkGraphLabelsRenderAsWhitePixels() throws {
+        let now = Date()
+        let title = MenuBarPresentation.attributedStatusTitle(
+            text: "NET 5.1 MB/s",
+            networkHistory: [
+                NetworkGraphSample(download: 1_024, upload: 512, sampledAt: now.addingTimeInterval(-1)),
+                NetworkGraphSample(download: 5.1 * 1_024 * 1_024, upload: 201 * 1_024, sampledAt: now)
+            ]
+        )
+        let attachment = try XCTUnwrap(firstAttachment(in: title))
+        let image = try XCTUnwrap(attachment.image)
+
+        XCTAssertTrue(imageContainsLightNeutralPixels(image))
+    }
+
     private func titleContainsAttachment(_ title: NSAttributedString) -> Bool {
         firstAttachment(in: title) != nil
     }
@@ -182,5 +198,42 @@ final class MenuBarPresentationTests: XCTestCase {
             }
         }
         return foundAttachment ? attachment : nil
+    }
+
+    private func imageContainsLightNeutralPixels(_ image: NSImage) -> Bool {
+        var proposedRect = CGRect(origin: .zero, size: image.size)
+        guard let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
+            return false
+        }
+
+        let width = cgImage.width
+        let height = cgImage.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return false
+        }
+
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        return stride(from: 0, to: pixels.count, by: 4).contains { index in
+            let red = Int(pixels[index])
+            let green = Int(pixels[index + 1])
+            let blue = Int(pixels[index + 2])
+            let alpha = Int(pixels[index + 3])
+            return alpha > 40
+                && red > 180
+                && green > 180
+                && blue > 180
+                && abs(red - green) < 35
+                && abs(green - blue) < 35
+        }
     }
 }

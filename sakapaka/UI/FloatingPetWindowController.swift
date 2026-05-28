@@ -392,6 +392,34 @@ final class FloatingPetWindowController {
             )
         case .peek:
             startPeekMischief()
+        case .ball:
+            showTemporaryState(.playingBall, duration: 2.4)
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
+        case .bone:
+            showTemporaryState(.chewingBone, duration: 2.8)
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
+        case .tug:
+            showTemporaryState(.tuggingToy, duration: 2.6)
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
+        case .treat:
+            showTemporaryState(.takingTreat, duration: 2.2)
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
         }
     }
 

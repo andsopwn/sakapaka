@@ -1,3 +1,5 @@
+import CoreGraphics
+import ImageIO
 import XCTest
 @testable import sakapaka
 
@@ -41,6 +43,7 @@ final class CharacterManifestTests: XCTestCase {
         XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .hot)?.path, "assets/hot.gif")
         XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .busy)?.path, "assets/react.gif")
         XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .peek)?.path, "assets/react.gif")
+        XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .ball)?.path, "assets/react.gif")
     }
 
     func testBundledGunterManifestDeclaresDedicatedExtendedAnimations() throws {
@@ -59,6 +62,69 @@ final class CharacterManifestTests: XCTestCase {
             XCTAssertEqual(asset.path, "assets/\(action.rawValue).gif")
             XCTAssertTrue(FileManager.default.fileExists(atPath: characterRoot.appendingPathComponent(asset.path).path))
         }
+    }
+
+    func testBundledDogManifestDeclaresCareAndPlayAnimations() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let characterRoot = projectRoot
+            .appendingPathComponent("Resources")
+            .appendingPathComponent("Characters")
+            .appendingPathComponent("dog")
+        let manifestURL = characterRoot.appendingPathComponent("manifest.json")
+        let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
+
+        XCTAssertEqual(manifest.id, "dog")
+        XCTAssertEqual(manifest.displayName, "Dog")
+
+        for action in [CharacterAction.idle, .walk, .react, .sleep, .ball, .bone, .tug, .treat] {
+            let asset = try XCTUnwrap(CharacterActionAssetResolver.asset(in: manifest, for: action))
+            XCTAssertEqual(asset.path, "assets/\(action.rawValue).gif")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: characterRoot.appendingPathComponent(asset.path).path))
+        }
+    }
+
+    func testBundledDogWalkKeepsStableVerticalScaleAcrossFrames() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let walkURL = projectRoot
+            .appendingPathComponent("Resources")
+            .appendingPathComponent("Characters")
+            .appendingPathComponent("dog")
+            .appendingPathComponent("assets")
+            .appendingPathComponent("walk.gif")
+
+        let frameBounds = try alphaBoundsByFrame(in: walkURL)
+        XCTAssertGreaterThan(frameBounds.count, 1)
+
+        let heights = frameBounds.map(\.height)
+        let topEdges = frameBounds.map(\.minY)
+        XCTAssertLessThanOrEqual((heights.max() ?? 0) - (heights.min() ?? 0), 4)
+        XCTAssertLessThanOrEqual((topEdges.max() ?? 0) - (topEdges.min() ?? 0), 4)
+    }
+
+    func testBundledDogWalkMatchesIdleVisibleScale() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let characterRoot = projectRoot
+            .appendingPathComponent("Resources")
+            .appendingPathComponent("Characters")
+            .appendingPathComponent("dog")
+            .appendingPathComponent("assets")
+        let idleURL = characterRoot.appendingPathComponent("idle.gif")
+        let walkURL = characterRoot.appendingPathComponent("walk.gif")
+
+        let idleBounds = try XCTUnwrap(alphaBoundsByFrame(in: idleURL).first)
+        let walkBounds = try alphaBoundsByFrame(in: walkURL)
+        XCTAssertGreaterThan(walkBounds.count, 1)
+
+        let largestWalkHeight = try XCTUnwrap(walkBounds.map(\.height).max())
+        let lowestWalkEdge = try XCTUnwrap(walkBounds.map(\.maxY).max())
+        XCTAssertEqual(largestWalkHeight, idleBounds.height, accuracy: 6)
+        XCTAssertEqual(lowestWalkEdge, idleBounds.maxY, accuracy: 6)
     }
 
     func testLoaderLoadsValidManifests() throws {
@@ -154,5 +220,60 @@ final class CharacterManifestTests: XCTestCase {
         }
         """.data(using: .utf8)!
         try json.write(to: directory.appendingPathComponent("manifest.json"))
+    }
+
+    private func alphaBoundsByFrame(in url: URL) throws -> [CGRect] {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            XCTFail("Unable to read image source at \(url.path)")
+            return []
+        }
+
+        return try (0..<CGImageSourceGetCount(source)).compactMap { frameIndex in
+            guard let image = CGImageSourceCreateImageAtIndex(source, frameIndex, nil) else {
+                return nil
+            }
+            return try alphaBounds(in: image)
+        }
+    }
+
+    private func alphaBounds(in image: CGImage) throws -> CGRect {
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("Unable to create bitmap context")
+            return .null
+        }
+
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let alpha = pixels[((y * width) + x) * 4 + 3]
+                guard alpha > 10 else { continue }
+                minX = min(minX, x)
+                minY = min(minY, y)
+                maxX = max(maxX, x)
+                maxY = max(maxY, y)
+            }
+        }
+
+        guard maxX >= minX, maxY >= minY else {
+            return .null
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 }

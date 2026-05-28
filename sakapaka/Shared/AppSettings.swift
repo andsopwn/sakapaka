@@ -4,6 +4,10 @@ enum PetMischief: String, Codable, CaseIterable, Equatable, Sendable {
     case pizza
     case poop
     case peek
+    case ball
+    case bone
+    case tug
+    case treat
 
     var displayName: String {
         switch self {
@@ -13,6 +17,14 @@ enum PetMischief: String, Codable, CaseIterable, Equatable, Sendable {
             return "Poop"
         case .peek:
             return "Peek"
+        case .ball:
+            return "Ball"
+        case .bone:
+            return "Bone"
+        case .tug:
+            return "Tug toy"
+        case .treat:
+            return "Treat"
         }
     }
 }

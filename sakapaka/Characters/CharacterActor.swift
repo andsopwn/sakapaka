@@ -12,6 +12,10 @@ enum CharacterState: String, Codable, Equatable {
     case curious
     case peeking
     case holdingPizza
+    case playingBall
+    case chewingBone
+    case tuggingToy
+    case takingTreat
 
     var action: CharacterAction {
         switch self {
@@ -33,6 +37,14 @@ enum CharacterState: String, Codable, Equatable {
             return .peek
         case .holdingPizza:
             return .pizza
+        case .playingBall:
+            return .ball
+        case .chewingBone:
+            return .bone
+        case .tuggingToy:
+            return .tug
+        case .takingTreat:
+            return .treat
         }
     }
 }
