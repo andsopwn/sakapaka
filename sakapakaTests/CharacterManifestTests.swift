@@ -25,6 +25,42 @@ final class CharacterManifestTests: XCTestCase {
         XCTAssertEqual(manifest.behaviors, ["idle", "wander", "react"])
     }
 
+    func testResolvesExtendedActionAssetsWithFallbacks() {
+        let manifest = CharacterManifest(
+            id: "gunter",
+            displayName: "Gunter",
+            defaultSize: CharacterSize(width: 96, height: 104),
+            assets: [
+                CharacterAsset(state: "idle", type: .png, path: "assets/idle.png"),
+                CharacterAsset(state: "react", type: .gif, path: "assets/react.gif"),
+                CharacterAsset(state: "hot", type: .gif, path: "assets/hot.gif")
+            ],
+            behaviors: CharacterAction.allCases.map(\.rawValue)
+        )
+
+        XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .hot)?.path, "assets/hot.gif")
+        XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .busy)?.path, "assets/react.gif")
+        XCTAssertEqual(CharacterActionAssetResolver.asset(in: manifest, for: .peek)?.path, "assets/react.gif")
+    }
+
+    func testBundledGunterManifestDeclaresDedicatedExtendedAnimations() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let characterRoot = projectRoot
+            .appendingPathComponent("Resources")
+            .appendingPathComponent("Characters")
+            .appendingPathComponent("gunter")
+        let manifestURL = characterRoot.appendingPathComponent("manifest.json")
+        let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
+
+        for action in [CharacterAction.hot, .busy, .curious, .peek, .pizza] {
+            let asset = try XCTUnwrap(CharacterActionAssetResolver.asset(in: manifest, for: action))
+            XCTAssertEqual(asset.path, "assets/\(action.rawValue).gif")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: characterRoot.appendingPathComponent(asset.path).path))
+        }
+    }
+
     func testLoaderLoadsValidManifests() throws {
         let rootURL = try makeCharactersRoot()
         try writeManifest(id: "gunter", displayName: "Gunter", in: rootURL.appendingPathComponent("gunter"))

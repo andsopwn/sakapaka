@@ -12,12 +12,14 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(settings.floatingPetEnabled)
         XCTAssertFalse(settings.mischiefEnabled)
         XCTAssertEqual(settings.enabledMischiefs, PetMischief.allCases)
+        XCTAssertTrue(settings.systemReactionsEnabled)
+        XCTAssertTrue(settings.cursorAwarenessEnabled)
         XCTAssertTrue(settings.sleepWhenIdleEnabled)
         XCTAssertEqual(settings.sleepIdleThresholdSeconds, 120)
     }
 
     func testActiveMischiefKindsDoNotIncludeFootprints() {
-        XCTAssertEqual(PetMischief.allCases.map(\.rawValue), ["pizza", "poop"])
+        XCTAssertEqual(PetMischief.allCases.map(\.rawValue), ["pizza", "poop", "peek"])
     }
 
     func testSettingsViewLimitsSamplingIntervalToFastRange() {
@@ -96,6 +98,8 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(settings.launchAtLogin)
         XCTAssertFalse(settings.mischiefEnabled)
         XCTAssertEqual(settings.enabledMischiefs, PetMischief.allCases)
+        XCTAssertTrue(settings.systemReactionsEnabled)
+        XCTAssertTrue(settings.cursorAwarenessEnabled)
         XCTAssertTrue(settings.sleepWhenIdleEnabled)
         XCTAssertEqual(settings.sleepIdleThresholdSeconds, 120)
     }

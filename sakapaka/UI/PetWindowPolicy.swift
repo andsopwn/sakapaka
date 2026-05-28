@@ -85,6 +85,91 @@ enum PetMischiefPolicy {
     }
 }
 
+enum PetSystemReactionPolicy {
+    static let hotTemperatureCelsius = 70.0
+    static let busyCPUPercent = 85.0
+    static let busyNetworkBytesPerSecond = 5.0 * 1024.0 * 1024.0
+
+    static func reactionState(for snapshot: MetricSnapshot) -> CharacterState? {
+        if availableValue(.temperature, in: snapshot).map({ $0 >= hotTemperatureCelsius }) == true {
+            return .hot
+        }
+
+        if availableValue(.cpu, in: snapshot).map({ $0 >= busyCPUPercent }) == true {
+            return .busy
+        }
+
+        if let networkMetric = snapshot.values[.network],
+           networkMetric.state == .available {
+            let networkPeak = max(
+                networkMetric.components["download"] ?? 0,
+                networkMetric.components["upload"] ?? 0,
+                networkMetric.value ?? 0
+            )
+            if networkPeak >= busyNetworkBytesPerSecond {
+                return .curious
+            }
+        }
+
+        return nil
+    }
+
+    private static func availableValue(_ kind: MetricKind, in snapshot: MetricSnapshot) -> Double? {
+        guard let metric = snapshot.values[kind],
+              metric.state == .available else {
+            return nil
+        }
+        return metric.value
+    }
+}
+
+enum PetCursorAwarenessPolicy {
+    static let reactionDistance: CGFloat = 170
+
+    static func shouldReact(to cursorLocation: CGPoint, petFrame: CGRect) -> Bool {
+        squaredDistance(from: cursorLocation, to: petFrame.center) <= reactionDistance * reactionDistance
+    }
+
+    private static func squaredDistance(from lhs: CGPoint, to rhs: CGPoint) -> CGFloat {
+        let dx = lhs.x - rhs.x
+        let dy = lhs.y - rhs.y
+        return dx * dx + dy * dy
+    }
+}
+
+enum PetPeekEdge: CaseIterable {
+    case left
+    case right
+    case top
+}
+
+enum PetPeekPolicy {
+    static func peekFrame(for petFrame: CGRect, in visibleFrame: CGRect, edge: PetPeekEdge) -> CGRect {
+        var frame = petFrame
+        switch edge {
+        case .left:
+            frame.origin.x = visibleFrame.minX - petFrame.width * 0.55
+            frame.origin.y = clamped(petFrame.origin.y, min: visibleFrame.minY, max: visibleFrame.maxY - petFrame.height)
+        case .right:
+            frame.origin.x = visibleFrame.maxX - petFrame.width * 0.45
+            frame.origin.y = clamped(petFrame.origin.y, min: visibleFrame.minY, max: visibleFrame.maxY - petFrame.height)
+        case .top:
+            frame.origin.x = clamped(petFrame.origin.x, min: visibleFrame.minX, max: visibleFrame.maxX - petFrame.width)
+            frame.origin.y = visibleFrame.maxY - petFrame.height * 0.45
+        }
+        return frame
+    }
+
+    static func randomEdge() -> PetPeekEdge {
+        PetPeekEdge.allCases.randomElement() ?? .right
+    }
+
+    private static func clamped(_ value: CGFloat, min minValue: CGFloat, max maxValue: CGFloat) -> CGFloat {
+        guard maxValue >= minValue else { return minValue }
+        return min(max(value, minValue), maxValue)
+    }
+}
+
 enum PetSleepPolicy {
     static func shouldSleep(
         settings: AppSettings,
@@ -99,6 +184,12 @@ enum PetSleepPolicy {
         }
 
         return true
+    }
+}
+
+private extension CGRect {
+    var center: CGPoint {
+        CGPoint(x: midX, y: midY)
     }
 }
 

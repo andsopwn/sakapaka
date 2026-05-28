@@ -72,6 +72,8 @@ enum PetMischiefOverlayLayout {
             return CGSize(width: 48, height: 48)
         case .poop:
             return CGSize(width: 44, height: 38)
+        case .peek:
+            return CGSize(width: 1, height: 1)
         }
     }
 
@@ -81,6 +83,8 @@ enum PetMischiefOverlayLayout {
             return 3.0
         case .poop:
             return 12.0
+        case .peek:
+            return 0.1
         }
     }
 
@@ -90,6 +94,8 @@ enum PetMischiefOverlayLayout {
             return CGPoint(x: petFrame.midX + petFrame.width * 0.18, y: petFrame.midY + petFrame.height * 0.08)
         case .poop:
             return CGPoint(x: petFrame.midX - size.width / 2, y: petFrame.minY - size.height * 0.2)
+        case .peek:
+            return petFrame.origin
         }
     }
 }
@@ -104,6 +110,8 @@ private struct PetMischiefOverlayView: View {
                 PizzaOverlayView()
             case .poop:
                 PoopOverlayView()
+            case .peek:
+                EmptyView()
             }
         }
         .drawingGroup()

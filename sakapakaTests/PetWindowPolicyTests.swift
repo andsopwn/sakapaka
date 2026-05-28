@@ -84,7 +84,69 @@ final class PetWindowPolicyTests: XCTestCase {
         settings.mischiefEnabled = true
         settings.enabledMischiefs = PetMischief.allCases
 
-        XCTAssertEqual(PetMischiefPolicy.availableKinds(settings: settings).map(\.rawValue), ["pizza", "poop"])
+        XCTAssertEqual(PetMischiefPolicy.availableKinds(settings: settings).map(\.rawValue), ["pizza", "poop", "peek"])
+    }
+
+    func testSystemReactionPolicyPrefersTemperatureThenCPUThenNetwork() {
+        let now = Date(timeIntervalSince1970: 10)
+
+        XCTAssertEqual(
+            PetSystemReactionPolicy.reactionState(for: MetricSnapshot(values: [
+                .cpu: metric(.cpu, 96, now: now),
+                .temperature: metric(.temperature, 74, now: now)
+            ], sampledAt: now)),
+            .hot
+        )
+
+        XCTAssertEqual(
+            PetSystemReactionPolicy.reactionState(for: MetricSnapshot(values: [
+                .cpu: metric(.cpu, 92, now: now)
+            ], sampledAt: now)),
+            .busy
+        )
+
+        XCTAssertEqual(
+            PetSystemReactionPolicy.reactionState(for: MetricSnapshot(values: [
+                .network: MetricValue(
+                    kind: .network,
+                    value: 8_000_000,
+                    unit: "B/s",
+                    state: .available,
+                    updatedAt: now,
+                    components: ["download": 8_000_000, "upload": 128]
+                )
+            ], sampledAt: now)),
+            .curious
+        )
+    }
+
+    func testSystemReactionPolicyIgnoresUnavailableOrNormalMetrics() {
+        let now = Date(timeIntervalSince1970: 20)
+
+        XCTAssertNil(PetSystemReactionPolicy.reactionState(for: MetricSnapshot(values: [
+            .cpu: MetricValue(kind: .cpu, value: 99, unit: "%", state: .temporarilyUnavailable, updatedAt: now),
+            .temperature: metric(.temperature, 49, now: now)
+        ], sampledAt: now)))
+    }
+
+    func testCursorAwarenessReactsOnlyNearPet() {
+        let petFrame = CGRect(x: 100, y: 100, width: 80, height: 90)
+
+        XCTAssertTrue(PetCursorAwarenessPolicy.shouldReact(to: CGPoint(x: 160, y: 130), petFrame: petFrame))
+        XCTAssertFalse(PetCursorAwarenessPolicy.shouldReact(to: CGPoint(x: 420, y: 430), petFrame: petFrame))
+    }
+
+    func testPeekPolicyPlacesPetPartlyPastScreenEdge() {
+        let petFrame = CGRect(x: 120, y: 120, width: 80, height: 90)
+        let visibleFrame = CGRect(x: 0, y: 0, width: 500, height: 400)
+
+        let leftPeek = PetPeekPolicy.peekFrame(for: petFrame, in: visibleFrame, edge: .left)
+        let rightPeek = PetPeekPolicy.peekFrame(for: petFrame, in: visibleFrame, edge: .right)
+
+        XCTAssertLessThan(leftPeek.minX, visibleFrame.minX)
+        XCTAssertGreaterThan(leftPeek.maxX, visibleFrame.minX)
+        XCTAssertLessThan(rightPeek.minX, visibleFrame.maxX)
+        XCTAssertGreaterThan(rightPeek.maxX, visibleFrame.maxX)
     }
 
     func testSleepPolicySleepsOnlyWhenEnabledIdleAndPastThreshold() {
@@ -107,5 +169,9 @@ final class PetWindowPolicyTests: XCTestCase {
     func testMischiefOverlaySupportsRemainingKinds() {
         XCTAssertEqual(PetMischiefOverlayLayout.size(for: .pizza), CGSize(width: 48, height: 48))
         XCTAssertEqual(PetMischiefOverlayLayout.lifetime(for: .poop), 12)
+    }
+
+    private func metric(_ kind: MetricKind, _ value: Double, now: Date) -> MetricValue {
+        MetricValue(kind: kind, value: value, unit: "", state: .available, updatedAt: now)
     }
 }

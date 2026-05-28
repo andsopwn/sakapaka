@@ -11,7 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         let metricStore = MetricStore(settingsStore: settingsStore)
-        let floatingPetWindowController = FloatingPetWindowController(settingsStore: settingsStore)
+        let floatingPetWindowController = FloatingPetWindowController(
+            settingsStore: settingsStore,
+            metricStore: metricStore
+        )
         let statusBarController = StatusBarController(
             metricStore: metricStore,
             settingsStore: settingsStore,

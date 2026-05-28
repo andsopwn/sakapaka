@@ -3,6 +3,7 @@ import Foundation
 enum PetMischief: String, Codable, CaseIterable, Equatable, Sendable {
     case pizza
     case poop
+    case peek
 
     var displayName: String {
         switch self {
@@ -10,6 +11,8 @@ enum PetMischief: String, Codable, CaseIterable, Equatable, Sendable {
             return "Pizza"
         case .poop:
             return "Poop"
+        case .peek:
+            return "Peek"
         }
     }
 }
@@ -30,6 +33,8 @@ struct AppSettings: Codable, Equatable {
     var launchAtLogin: Bool
     var mischiefEnabled: Bool
     var enabledMischiefs: [PetMischief]
+    var systemReactionsEnabled: Bool
+    var cursorAwarenessEnabled: Bool
     var sleepWhenIdleEnabled: Bool
     var sleepIdleThresholdSeconds: TimeInterval
 
@@ -45,6 +50,8 @@ struct AppSettings: Codable, Equatable {
         launchAtLogin: false,
         mischiefEnabled: false,
         enabledMischiefs: PetMischief.allCases,
+        systemReactionsEnabled: true,
+        cursorAwarenessEnabled: true,
         sleepWhenIdleEnabled: true,
         sleepIdleThresholdSeconds: defaultSleepIdleThresholdSeconds
     )
@@ -77,6 +84,8 @@ extension AppSettings {
         case launchAtLogin
         case mischiefEnabled
         case enabledMischiefs
+        case systemReactionsEnabled
+        case cursorAwarenessEnabled
         case sleepWhenIdleEnabled
         case sleepIdleThresholdSeconds
     }
@@ -108,6 +117,10 @@ extension AppSettings {
         } else {
             enabledMischiefs = Self.default.enabledMischiefs
         }
+        systemReactionsEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemReactionsEnabled)
+            ?? Self.default.systemReactionsEnabled
+        cursorAwarenessEnabled = try container.decodeIfPresent(Bool.self, forKey: .cursorAwarenessEnabled)
+            ?? Self.default.cursorAwarenessEnabled
         sleepWhenIdleEnabled = try container.decodeIfPresent(Bool.self, forKey: .sleepWhenIdleEnabled)
             ?? Self.default.sleepWhenIdleEnabled
         sleepIdleThresholdSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .sleepIdleThresholdSeconds)

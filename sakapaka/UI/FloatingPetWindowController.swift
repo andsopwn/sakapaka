@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class FloatingPetWindowController {
     private let settingsStore: AppSettingsStore
+    private let metricStore: MetricStore?
     private let loader: CharacterLoader
     private let idleMonitor: UserIdleMonitoring
     private let mischiefOverlayController = PetMischiefOverlayController()
@@ -22,21 +23,26 @@ final class FloatingPetWindowController {
     nonisolated(unsafe) private var reactionResetTimer: Timer?
     nonisolated(unsafe) private var mischiefTimer: Timer?
     nonisolated(unsafe) private var idleTimer: Timer?
+    nonisolated(unsafe) private var cursorTimer: Timer?
     private var walkFrames: [CGRect] = []
     private var walkFrameIndex = 0
+    private var peekReturnFrame: CGRect?
     private var cancellables: Set<AnyCancellable> = []
 
     init(
         settingsStore: AppSettingsStore,
+        metricStore: MetricStore? = nil,
         loader: CharacterLoader = CharacterLoader(),
         idleMonitor: UserIdleMonitoring = SystemUserIdleMonitor()
     ) {
         self.settingsStore = settingsStore
+        self.metricStore = metricStore
         self.loader = loader
         self.idleMonitor = idleMonitor
         loadCharacters()
         applySelectedCharacter(preserveCenter: false)
         observeSettings()
+        observeMetrics()
     }
 
     deinit {
@@ -45,6 +51,7 @@ final class FloatingPetWindowController {
         reactionResetTimer?.invalidate()
         mischiefTimer?.invalidate()
         idleTimer?.invalidate()
+        cursorTimer?.invalidate()
     }
 
     func show() {
@@ -55,6 +62,7 @@ final class FloatingPetWindowController {
         installPetView()
         window?.orderFrontRegardless()
         startIdleObservationIfNeeded()
+        startCursorAwarenessIfNeeded()
         evaluateSleepState()
         if actor.state != .sleeping {
             startWandering()
@@ -67,6 +75,7 @@ final class FloatingPetWindowController {
         stopWalk()
         stopMischief(clearOverlays: true)
         stopIdleObservation()
+        stopCursorAwareness()
         window?.orderOut(nil)
     }
 
@@ -107,6 +116,7 @@ final class FloatingPetWindowController {
             show()
             startMischiefIfNeeded()
             startIdleObservationIfNeeded()
+            startCursorAwarenessIfNeeded()
         } else {
             hide()
         }
@@ -114,6 +124,16 @@ final class FloatingPetWindowController {
         if !settings.sleepWhenIdleEnabled {
             wakeFromSleepIfNeeded()
         }
+    }
+
+    private func observeMetrics() {
+        metricStore?.$snapshot
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] snapshot in
+                self?.evaluateSystemReaction(snapshot)
+            }
+            .store(in: &cancellables)
     }
 
     private func loadCharacters() {
@@ -217,19 +237,7 @@ final class FloatingPetWindowController {
         if actor.state == .sleeping {
             wakeFromSleepIfNeeded()
         }
-        actor.react()
-        installPetView()
-        reactionResetTimer?.invalidate()
-        reactionResetTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.dragState.canWander else { return }
-                self.actor.state = .idle
-                self.installPetView()
-                if self.settingsStore.settings.floatingPetEnabled, self.window?.isVisible == true {
-                    self.startWandering()
-                }
-            }
-        }
+        showTemporaryState(.reacting, duration: 0.8)
     }
 
     private func drag(by translation: CGSize) {
@@ -238,6 +246,7 @@ final class FloatingPetWindowController {
             stopWalk()
             reactionResetTimer?.invalidate()
             reactionResetTimer = nil
+            peekReturnFrame = nil
         }
 
         guard let dragStartFrame = dragState.startFrame else { return }
@@ -367,11 +376,99 @@ final class FloatingPetWindowController {
             return
         }
 
-        mischiefOverlayController.show(
-            kind,
-            near: actor.frame,
-            alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
-        )
+        switch kind {
+        case .pizza:
+            showTemporaryState(.holdingPizza, duration: 2.4)
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
+        case .poop:
+            mischiefOverlayController.show(
+                kind,
+                near: actor.frame,
+                alwaysOnTop: settingsStore.settings.floatingPetAlwaysOnTop
+            )
+        case .peek:
+            startPeekMischief()
+        }
+    }
+
+    private func evaluateSystemReaction(_ snapshot: MetricSnapshot) {
+        guard settingsStore.settings.systemReactionsEnabled,
+              window?.isVisible == true,
+              actor.state == .idle,
+              dragState.canWander,
+              let reactionState = PetSystemReactionPolicy.reactionState(for: snapshot) else {
+            return
+        }
+
+        showTemporaryState(reactionState, duration: 1.4)
+    }
+
+    private func showTemporaryState(_ state: CharacterState, duration: TimeInterval) {
+        guard window?.isVisible == true,
+              dragState.canWander,
+              actor.state != .sleeping,
+              actor.state != .dragged,
+              actor.state != .wandering,
+              actor.state != .peeking else {
+            return
+        }
+
+        stopWandering()
+        stopWalk(resetState: false)
+        reactionResetTimer?.invalidate()
+        actor.state = state
+        installPetView()
+        reactionResetTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.returnToIdleAfterTemporaryState()
+            }
+        }
+    }
+
+    private func returnToIdleAfterTemporaryState() {
+        guard dragState.canWander, actor.state != .sleeping else { return }
+        actor.state = .idle
+        installPetView()
+        if settingsStore.settings.floatingPetEnabled, window?.isVisible == true {
+            startWandering()
+        }
+    }
+
+    private func startPeekMischief() {
+        guard window?.isVisible == true,
+              dragState.canWander,
+              actor.state == .idle,
+              let bounds = ScreenPlacement.selectedVisibleFrame(for: actor.frame, in: visibleScreenFrames) else {
+            return
+        }
+
+        stopWandering()
+        stopWalk(resetState: false)
+        reactionResetTimer?.invalidate()
+        peekReturnFrame = actor.frame
+        actor.state = .peeking
+        actor.frame = PetPeekPolicy.peekFrame(for: actor.frame, in: bounds, edge: PetPeekPolicy.randomEdge())
+        installPetView()
+        window?.setFrame(actor.frame, display: true, animate: true)
+        reactionResetTimer = Timer.scheduledTimer(withTimeInterval: 2.2, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.finishPeekMischief()
+            }
+        }
+    }
+
+    private func finishPeekMischief() {
+        guard actor.state == .peeking else { return }
+        if let peekReturnFrame {
+            actor.frame = peekReturnFrame
+            window?.setFrame(actor.frame, display: true, animate: true)
+        }
+        self.peekReturnFrame = nil
+        returnToIdleAfterTemporaryState()
     }
 
     private func startIdleObservationIfNeeded() {
@@ -393,6 +490,39 @@ final class FloatingPetWindowController {
     private func stopIdleObservation() {
         idleTimer?.invalidate()
         idleTimer = nil
+    }
+
+    private func startCursorAwarenessIfNeeded() {
+        guard settingsStore.settings.cursorAwarenessEnabled,
+              window?.isVisible == true else {
+            stopCursorAwareness()
+            return
+        }
+
+        guard cursorTimer == nil else { return }
+        cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.evaluateCursorAwareness()
+            }
+        }
+        cursorTimer?.tolerance = 0.15
+    }
+
+    private func stopCursorAwareness() {
+        cursorTimer?.invalidate()
+        cursorTimer = nil
+    }
+
+    private func evaluateCursorAwareness() {
+        guard settingsStore.settings.cursorAwarenessEnabled,
+              window?.isVisible == true,
+              actor.state == .idle,
+              dragState.canWander,
+              PetCursorAwarenessPolicy.shouldReact(to: NSEvent.mouseLocation, petFrame: actor.frame) else {
+            return
+        }
+
+        showTemporaryState(.curious, duration: 0.7)
     }
 
     private func evaluateSleepState() {
@@ -457,18 +587,6 @@ final class FloatingPetWindowController {
     }
 
     private func asset(in manifest: CharacterManifest, for state: CharacterState) -> CharacterAsset? {
-        let preferredState: String
-        switch state {
-        case .idle:
-            preferredState = "idle"
-        case .reacting:
-            preferredState = "react"
-        case .wandering, .dragged:
-            preferredState = "walk"
-        case .sleeping:
-            preferredState = "sleep"
-        }
-
-        return manifest.asset(for: preferredState) ?? manifest.asset(for: "idle") ?? manifest.assets.first
+        CharacterActionAssetResolver.asset(in: manifest, for: state.action)
     }
 }

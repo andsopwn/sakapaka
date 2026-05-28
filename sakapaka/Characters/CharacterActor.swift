@@ -7,6 +7,34 @@ enum CharacterState: String, Codable, Equatable {
     case reacting
     case dragged
     case sleeping
+    case hot
+    case busy
+    case curious
+    case peeking
+    case holdingPizza
+
+    var action: CharacterAction {
+        switch self {
+        case .idle:
+            return .idle
+        case .wandering, .dragged:
+            return .walk
+        case .reacting:
+            return .react
+        case .sleeping:
+            return .sleep
+        case .hot:
+            return .hot
+        case .busy:
+            return .busy
+        case .curious:
+            return .curious
+        case .peeking:
+            return .peek
+        case .holdingPizza:
+            return .pizza
+        }
+    }
 }
 
 struct CharacterActor: Equatable {

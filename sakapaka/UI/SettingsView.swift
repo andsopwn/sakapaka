@@ -24,6 +24,8 @@ struct SettingsView: View {
             Section("Character") {
                 Toggle("Floating pet", isOn: floatingPetEnabled)
                 Toggle("Always on top", isOn: floatingPetAlwaysOnTop)
+                Toggle("System reactions", isOn: systemReactionsEnabled)
+                Toggle("Cursor awareness", isOn: cursorAwarenessEnabled)
                 Toggle("Sleep when idle", isOn: sleepWhenIdleEnabled)
 
                 HStack {
@@ -141,6 +143,22 @@ struct SettingsView: View {
             settingsStore.settings.sleepWhenIdleEnabled
         } set: { value in
             update { $0.sleepWhenIdleEnabled = value }
+        }
+    }
+
+    private var systemReactionsEnabled: Binding<Bool> {
+        Binding {
+            settingsStore.settings.systemReactionsEnabled
+        } set: { value in
+            update { $0.systemReactionsEnabled = value }
+        }
+    }
+
+    private var cursorAwarenessEnabled: Binding<Bool> {
+        Binding {
+            settingsStore.settings.cursorAwarenessEnabled
+        } set: { value in
+            update { $0.cursorAwarenessEnabled = value }
         }
     }
 
