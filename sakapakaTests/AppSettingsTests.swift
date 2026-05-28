@@ -29,6 +29,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(SettingsView.SettingsSectionTab.allCases.map(\.title), ["General", "Character", "Mischief"])
     }
 
+    func testMenuBarPresetsMapToExpectedMetrics() {
+        XCTAssertEqual(MenuBarPreset.compact.visibleMetrics, [.cpu, .memory, .network])
+        XCTAssertEqual(MenuBarPreset.graphOnly.visibleMetrics, [.network])
+        XCTAssertEqual(MenuBarPreset.cpuRam.visibleMetrics, [.cpu, .memory])
+        XCTAssertEqual(MenuBarPreset.thermal.visibleMetrics, [.temperature, .fan, .power])
+        XCTAssertEqual(MenuBarPreset.full.visibleMetrics, MetricKind.allCases)
+    }
+
+    func testDefaultMenuBarPresetIsCustomToPreserveExistingMetricSelection() {
+        XCTAssertEqual(AppSettings.default.menuBarPreset, .custom)
+        XCTAssertEqual(AppSettings.default.visibleMenuMetrics, [.cpu, .memory, .temperature, .fan])
+    }
+
     func testSettingsViewLimitsSamplingIntervalToFastRange() {
         XCTAssertEqual(SettingsView.samplingIntervalRange.lowerBound, 0.5)
         XCTAssertEqual(SettingsView.samplingIntervalRange.upperBound, 1.0)
@@ -109,6 +122,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(settings.cursorAwarenessEnabled)
         XCTAssertTrue(settings.sleepWhenIdleEnabled)
         XCTAssertEqual(settings.sleepIdleThresholdSeconds, 120)
+        XCTAssertEqual(settings.menuBarPreset, .custom)
     }
 
     func testLegacyFootprintMischiefSettingIsIgnoredWhenDecoded() throws {

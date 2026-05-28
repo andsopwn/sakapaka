@@ -81,6 +81,59 @@ struct MetricSnapshot: Equatable, Sendable {
     static let empty = MetricSnapshot(values: [:], sampledAt: Date(timeIntervalSince1970: 0))
 }
 
+struct SensorDiagnosticRow: Equatable, Sendable {
+    let kind: MetricKind
+    let status: String
+    let hint: String
+}
+
+enum SensorDiagnostics {
+    static let diagnosedKinds: [MetricKind] = [.temperature, .fan, .power]
+
+    static func rows(from snapshot: MetricSnapshot) -> [SensorDiagnosticRow] {
+        diagnosedKinds.map { kind in
+            let state = snapshot.values[kind]?.state ?? .temporarilyUnavailable
+            return SensorDiagnosticRow(
+                kind: kind,
+                status: state.displayText,
+                hint: hint(for: state)
+            )
+        }
+    }
+
+    static func summary(for snapshot: MetricSnapshot) -> String {
+        let rows = rows(from: snapshot)
+        guard !snapshot.values.isEmpty else {
+            return "SMC sensors: waiting for first sample"
+        }
+
+        let availableCount = rows.filter { row in
+            snapshot.values[row.kind]?.state == .available
+        }.count
+
+        if availableCount == rows.count {
+            return "SMC sensors: all available"
+        }
+
+        return "SMC sensors: \(availableCount)/\(rows.count) available"
+    }
+
+    private static func hint(for state: SensorAccessState) -> String {
+        switch state {
+        case .available:
+            return "Reading normally."
+        case .notAuthorized:
+            return "Grant sensor access or install from the signed app package."
+        case .unsupportedHardware:
+            return "This Mac does not expose this SMC sensor."
+        case .temporarilyUnavailable:
+            return "Waiting for the next SMC sample."
+        case .unknownFailure:
+            return "Sensor read failed; restart sakapaka if it persists."
+        }
+    }
+}
+
 enum MetricFormatter {
     static func percent(_ value: Double) -> String {
         "\(Int(value.rounded()))%"

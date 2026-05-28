@@ -1,5 +1,48 @@
 import Foundation
 
+enum MenuBarPreset: String, Codable, CaseIterable, Equatable, Sendable {
+    case custom
+    case compact
+    case graphOnly
+    case cpuRam
+    case thermal
+    case full
+
+    var displayName: String {
+        switch self {
+        case .custom:
+            return "Custom"
+        case .compact:
+            return "Compact"
+        case .graphOnly:
+            return "Graph only"
+        case .cpuRam:
+            return "CPU/RAM"
+        case .thermal:
+            return "Thermal"
+        case .full:
+            return "Full"
+        }
+    }
+
+    var visibleMetrics: [MetricKind] {
+        switch self {
+        case .custom:
+            return []
+        case .compact:
+            return [.cpu, .memory, .network]
+        case .graphOnly:
+            return [.network]
+        case .cpuRam:
+            return [.cpu, .memory]
+        case .thermal:
+            return [.temperature, .fan, .power]
+        case .full:
+            return MetricKind.allCases
+        }
+    }
+}
+
 enum PetMischief: String, Codable, CaseIterable, Equatable, Sendable {
     case pizza
     case poop
@@ -35,6 +78,7 @@ struct AppSettings: Codable, Equatable {
     static let defaultSleepIdleThresholdSeconds: TimeInterval = 120
 
     var visibleMenuMetrics: [MetricKind]
+    var menuBarPreset: MenuBarPreset
     var samplingIntervalSeconds: TimeInterval
     var temperatureUnit: TemperatureUnit
     var selectedCharacterID: String
@@ -52,6 +96,7 @@ struct AppSettings: Codable, Equatable {
 
     static let `default` = AppSettings(
         visibleMenuMetrics: [.cpu, .memory, .temperature, .fan],
+        menuBarPreset: .custom,
         samplingIntervalSeconds: samplingIntervalRange.lowerBound,
         temperatureUnit: .celsius,
         selectedCharacterID: "gunter",
@@ -74,6 +119,12 @@ struct AppSettings: Codable, Equatable {
             max(settings.samplingIntervalSeconds, Self.samplingIntervalRange.lowerBound),
             Self.samplingIntervalRange.upperBound
         )
+        if settings.menuBarPreset != .custom {
+            settings.visibleMenuMetrics = settings.menuBarPreset.visibleMetrics
+        } else {
+            let visibleMetrics = Set(settings.visibleMenuMetrics)
+            settings.visibleMenuMetrics = MetricKind.allCases.filter { visibleMetrics.contains($0) }
+        }
         let enabledMischiefs = Set(settings.enabledMischiefs)
         settings.enabledMischiefs = PetMischief.allCases.filter { enabledMischiefs.contains($0) }
         if !settings.sleepIdleThresholdSeconds.isFinite || settings.sleepIdleThresholdSeconds <= 0 {
@@ -86,6 +137,7 @@ struct AppSettings: Codable, Equatable {
 extension AppSettings {
     private enum CodingKeys: String, CodingKey {
         case visibleMenuMetrics
+        case menuBarPreset
         case samplingIntervalSeconds
         case temperatureUnit
         case selectedCharacterID
@@ -106,6 +158,8 @@ extension AppSettings {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         visibleMenuMetrics = try container.decodeIfPresent([MetricKind].self, forKey: .visibleMenuMetrics)
             ?? Self.default.visibleMenuMetrics
+        menuBarPreset = try container.decodeIfPresent(MenuBarPreset.self, forKey: .menuBarPreset)
+            ?? Self.default.menuBarPreset
         samplingIntervalSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .samplingIntervalSeconds)
             ?? Self.default.samplingIntervalSeconds
         temperatureUnit = try container.decodeIfPresent(TemperatureUnit.self, forKey: .temperatureUnit)

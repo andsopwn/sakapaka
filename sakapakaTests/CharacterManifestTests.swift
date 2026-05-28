@@ -85,6 +85,50 @@ final class CharacterManifestTests: XCTestCase {
         }
     }
 
+    func testCharacterAssetAuditReportsMissingFilesAndMissingActions() throws {
+        let rootURL = try makeCharactersRoot()
+        let characterDirectory = rootURL.appendingPathComponent("test-character")
+        try FileManager.default.createDirectory(at: characterDirectory, withIntermediateDirectories: true)
+        let manifest = CharacterManifest(
+            id: "test",
+            displayName: "Test",
+            defaultSize: CharacterSize(width: 96, height: 104),
+            assets: [
+                CharacterAsset(state: "idle", type: .png, path: "assets/idle.png"),
+                CharacterAsset(state: "walk", type: .gif, path: "assets/missing-walk.gif")
+            ],
+            behaviors: ["idle", "walk", "sleep"]
+        )
+        let assetsDirectory = characterDirectory.appendingPathComponent("assets")
+        try FileManager.default.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+        try Data().write(to: assetsDirectory.appendingPathComponent("idle.png"))
+
+        let audit = CharacterAssetAudit.audit(
+            character: LoadedCharacter(manifest: manifest, baseURL: characterDirectory)
+        )
+
+        XCTAssertEqual(audit.missingPaths, ["assets/missing-walk.gif"])
+        XCTAssertEqual(audit.missingActions, [.sleep])
+        XCTAssertEqual(audit.summary, "1 missing file, 1 missing action")
+    }
+
+    func testBundledDogAssetAuditIsValid() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let characterRoot = projectRoot
+            .appendingPathComponent("Resources")
+            .appendingPathComponent("Characters")
+            .appendingPathComponent("dog")
+        let manifestURL = characterRoot.appendingPathComponent("manifest.json")
+        let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
+
+        let audit = CharacterAssetAudit.audit(character: LoadedCharacter(manifest: manifest, baseURL: characterRoot))
+
+        XCTAssertTrue(audit.isValid)
+        XCTAssertEqual(audit.previewActions, [.idle, .walk])
+    }
+
     func testBundledDogWalkKeepsStableVerticalScaleAcrossFrames() throws {
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

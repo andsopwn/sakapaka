@@ -30,7 +30,7 @@ final class StatusBarController: NSObject {
         }
 
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 320, height: 340)
+        popover.contentSize = NSSize(width: 320, height: 420)
         popover.contentViewController = NSHostingController(
             rootView: DetailPanelView(
                 metricStore: metricStore,

@@ -79,6 +79,37 @@ final class PetWindowPolicyTests: XCTestCase {
         XCTAssertEqual(PetMischiefPolicy.availableKinds(settings: settings), [.pizza, .poop])
     }
 
+    func testDogBehaviorProfilePrefersCareAndPlayMischief() {
+        let manifest = CharacterManifest(
+            id: "dog",
+            displayName: "Dog",
+            defaultSize: CharacterSize(width: 96, height: 104),
+            assets: [],
+            behaviors: CharacterAction.allCases.map(\.rawValue)
+        )
+        let profile = PetBehaviorProfile.profile(for: manifest)
+
+        XCTAssertLessThan(profile.wanderInterval, PetBehaviorProfile.default.wanderInterval)
+        XCTAssertLessThan(profile.mischiefInterval, PetBehaviorProfile.default.mischiefInterval)
+        XCTAssertEqual(profile.preferredMischiefs, [.ball, .bone, .tug, .treat])
+    }
+
+    func testMischiefPolicyOrdersProfilePreferredKindsFirst() {
+        var settings = AppSettings.default
+        settings.mischiefEnabled = true
+        settings.enabledMischiefs = PetMischief.allCases
+        let profile = PetBehaviorProfile(
+            wanderInterval: 4,
+            mischiefInterval: 12,
+            preferredMischiefs: [.treat, .ball]
+        )
+
+        XCTAssertEqual(
+            PetMischiefPolicy.availableKinds(settings: settings, profile: profile).prefix(2),
+            [.treat, .ball]
+        )
+    }
+
     func testMischiefPolicyOffersOnlyActiveMischiefKinds() {
         var settings = AppSettings.default
         settings.mischiefEnabled = true

@@ -56,28 +56,31 @@ struct DetailPanelView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(SensorDiagnostics.rows(from: metricStore.snapshot), id: \.kind) { row in
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack {
+                            Text(row.kind.shortLabel)
+                                .font(.caption2.weight(.semibold))
+                            Text(row.status)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(row.status == SensorAccessState.available.displayText ? Color.green : Color.secondary)
+                        }
+                        Text(row.hint)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+            }
         }
         .padding(14)
         .frame(width: 320)
     }
 
     private var sensorSummary: String {
-        let values = MetricKind.allCases.compactMap { metricStore.snapshot.values[$0] }
-        guard !values.isEmpty else {
-            return "Sensor summary: waiting for first sample"
-        }
-
-        let availableCount = values.filter { $0.state == .available }.count
-        if availableCount == values.count {
-            return "Sensor summary: all metrics available"
-        }
-
-        let unavailable = values
-            .filter { $0.state != .available }
-            .map { "\($0.kind.shortLabel) \($0.state.displayText)" }
-            .joined(separator: ", ")
-
-        return "Sensor summary: \(availableCount)/\(values.count) available" + (unavailable.isEmpty ? "" : " - \(unavailable)")
+        SensorDiagnostics.summary(for: metricStore.snapshot)
     }
 
     private func metricState(_ metric: MetricValue?) -> SensorAccessState {

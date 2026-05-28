@@ -76,12 +76,56 @@ struct PetDragState {
     }
 }
 
+struct PetBehaviorProfile: Equatable {
+    static let `default` = PetBehaviorProfile(
+        wanderInterval: 4,
+        mischiefInterval: 14,
+        preferredMischiefs: []
+    )
+
+    let wanderInterval: TimeInterval
+    let mischiefInterval: TimeInterval
+    let preferredMischiefs: [PetMischief]
+
+    static func profile(for manifest: CharacterManifest?) -> PetBehaviorProfile {
+        guard let manifest else { return .default }
+        return profile(for: manifest)
+    }
+
+    static func profile(for manifest: CharacterManifest) -> PetBehaviorProfile {
+        switch manifest.id {
+        case "dog":
+            return PetBehaviorProfile(
+                wanderInterval: 3.2,
+                mischiefInterval: 10.5,
+                preferredMischiefs: [.ball, .bone, .tug, .treat]
+            )
+        case "gunter":
+            return PetBehaviorProfile(
+                wanderInterval: 4.2,
+                mischiefInterval: 13.5,
+                preferredMischiefs: [.peek, .pizza]
+            )
+        default:
+            return .default
+        }
+    }
+}
+
 enum PetMischiefPolicy {
     static func availableKinds(settings: AppSettings) -> [PetMischief] {
+        availableKinds(settings: settings, profile: .default)
+    }
+
+    static func availableKinds(settings: AppSettings, profile: PetBehaviorProfile) -> [PetMischief] {
         guard settings.mischiefEnabled else { return [] }
 
         let selected = Set(settings.enabledMischiefs)
-        return PetMischief.allCases.filter { selected.contains($0) }
+        let preferred = profile.preferredMischiefs.filter { selected.contains($0) }
+        let remaining = PetMischief.allCases.filter {
+            selected.contains($0) && !preferred.contains($0)
+        }
+        return preferred + remaining
     }
 }
 

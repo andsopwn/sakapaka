@@ -30,13 +30,16 @@ struct SettingsView: View {
 
     @ObservedObject var settingsStore: AppSettingsStore
     private let characterOptions: [CharacterOption]
+    private let loadedCharacters: [LoadedCharacter]
 
     init(
         settingsStore: AppSettingsStore,
-        characterOptions: [CharacterOption] = SettingsView.bundledCharacterOptions()
+        characterOptions: [CharacterOption] = SettingsView.bundledCharacterOptions(),
+        loadedCharacters: [LoadedCharacter] = SettingsView.bundledCharacters()
     ) {
         self.settingsStore = settingsStore
         self.characterOptions = characterOptions
+        self.loadedCharacters = loadedCharacters
     }
 
     var body: some View {
@@ -52,12 +55,19 @@ struct SettingsView: View {
                 .tag(SettingsSectionTab.mischief)
         }
         .padding()
-        .frame(width: 420, height: 430)
+        .frame(width: 440, height: 500)
     }
 
     private var generalSettings: some View {
         Form {
             Section("Menu Bar") {
+                Picker("Preset", selection: menuBarPreset) {
+                    ForEach(MenuBarPreset.allCases, id: \.self) { preset in
+                        Text(preset.displayName).tag(preset)
+                    }
+                }
+                .pickerStyle(.menu)
+
                 Stepper(
                     "Sampling: \(settingsStore.settings.samplingIntervalSeconds, specifier: "%.1f")s",
                     value: samplingInterval,
@@ -110,6 +120,26 @@ struct SettingsView: View {
                         .frame(width: 40, alignment: .trailing)
                 }
             }
+
+            Section("Assets") {
+                if let selectedLoadedCharacter {
+                    CharacterAssetPreviewRow(character: selectedLoadedCharacter)
+                    let audit = CharacterAssetAudit.audit(character: selectedLoadedCharacter)
+                    Text(audit.summary)
+                        .font(.caption)
+                        .foregroundStyle(audit.isValid ? Color.secondary : Color.orange)
+                    if !audit.missingPaths.isEmpty {
+                        Text(audit.missingPaths.joined(separator: ", "))
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                } else {
+                    Text("Character files not available")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -139,18 +169,31 @@ struct SettingsView: View {
     }
 
     static func bundledCharacterOptions() -> [CharacterOption] {
+        let loadedCharacters = bundledCharacters()
+        if !loadedCharacters.isEmpty {
+            return loadedCharacters.map {
+                CharacterOption(id: $0.manifest.id, displayName: $0.manifest.displayName)
+            }
+        }
+
+        return [
+            CharacterOption(id: "gunter", displayName: "Gunter"),
+            CharacterOption(id: "dog", displayName: "Dog")
+        ]
+    }
+
+    static func bundledCharacters() -> [LoadedCharacter] {
         guard let rootURL = CharacterLoader.bundledCharactersRoot(in: .main),
               let characters = try? CharacterLoader().loadCharacters(from: rootURL),
               !characters.isEmpty else {
-            return [
-                CharacterOption(id: "gunter", displayName: "Gunter"),
-                CharacterOption(id: "dog", displayName: "Dog")
-            ]
+            return []
         }
 
-        return characters.map {
-            CharacterOption(id: $0.manifest.id, displayName: $0.manifest.displayName)
-        }
+        return characters
+    }
+
+    private var selectedLoadedCharacter: LoadedCharacter? {
+        loadedCharacters.first { $0.manifest.id == settingsStore.settings.selectedCharacterID }
     }
 
     private var samplingInterval: Binding<Double> {
@@ -173,6 +216,20 @@ struct SettingsView: View {
                     selected.remove(kind)
                 }
                 settings.visibleMenuMetrics = MetricKind.allCases.filter { selected.contains($0) }
+                settings.menuBarPreset = .custom
+            }
+        }
+    }
+
+    private var menuBarPreset: Binding<MenuBarPreset> {
+        Binding {
+            settingsStore.settings.menuBarPreset
+        } set: { value in
+            update { settings in
+                settings.menuBarPreset = value
+                if value != .custom {
+                    settings.visibleMenuMetrics = value.visibleMetrics
+                }
             }
         }
     }
@@ -277,5 +334,42 @@ struct SettingsView: View {
         var settings = settingsStore.settings
         mutate(&settings)
         settingsStore.update(settings)
+    }
+}
+
+private struct CharacterAssetPreviewRow: View {
+    let character: LoadedCharacter
+
+    var body: some View {
+        HStack(spacing: 14) {
+            preview(.idle, label: "Idle")
+            preview(.walk, label: "Walk")
+            Spacer()
+        }
+    }
+
+    private func preview(_ action: CharacterAction, label: String) -> some View {
+        VStack(spacing: 4) {
+            CharacterPetView(
+                asset: asset(for: action),
+                onClick: {},
+                onDrag: { _ in }
+            )
+            .frame(width: 48, height: 52)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func asset(for action: CharacterAction) -> CharacterPetAsset? {
+        guard let asset = CharacterActionAssetResolver.asset(in: character.manifest, for: action) else {
+            return nil
+        }
+        return CharacterPetAsset(
+            state: asset.state,
+            type: asset.type,
+            url: character.baseURL.appendingPathComponent(asset.path)
+        )
     }
 }

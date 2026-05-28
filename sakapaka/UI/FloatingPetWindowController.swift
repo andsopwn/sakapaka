@@ -17,6 +17,7 @@ final class FloatingPetWindowController {
         state: .idle
     )
     private var behaviorEngine = BehaviorEngine(random: SystemRandomSource())
+    private var activeBehaviorProfile = PetBehaviorProfile.default
     private var dragState = PetDragState()
     nonisolated(unsafe) private var wanderTimer: Timer?
     nonisolated(unsafe) private var walkTimer: Timer?
@@ -100,6 +101,7 @@ final class FloatingPetWindowController {
         if actor.characterID != settings.selectedCharacterID {
             applySelectedCharacter(preserveCenter: true)
             needsViewRefresh = true
+            restartBehaviorTimersIfNeeded()
         }
 
         needsViewRefresh = resizeActorForCurrentSettings() || needsViewRefresh
@@ -158,6 +160,7 @@ final class FloatingPetWindowController {
             frame: CGRect(origin: origin, size: size),
             state: .idle
         )
+        activeBehaviorProfile = PetBehaviorProfile.profile(for: selected?.manifest)
         clampToVisibleScreen()
     }
 
@@ -272,7 +275,7 @@ final class FloatingPetWindowController {
     private func startWandering() {
         guard actor.state != .sleeping else { return }
         wanderTimer?.invalidate()
-        wanderTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+        wanderTimer = Timer.scheduledTimer(withTimeInterval: activeBehaviorProfile.wanderInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.wander()
             }
@@ -346,13 +349,13 @@ final class FloatingPetWindowController {
 
     private func startMischiefIfNeeded() {
         guard window?.isVisible == true,
-              !PetMischiefPolicy.availableKinds(settings: settingsStore.settings).isEmpty else {
+              !PetMischiefPolicy.availableKinds(settings: settingsStore.settings, profile: activeBehaviorProfile).isEmpty else {
             stopMischief(clearOverlays: false)
             return
         }
 
         guard mischiefTimer == nil else { return }
-        mischiefTimer = Timer.scheduledTimer(withTimeInterval: 14, repeats: true) { [weak self] _ in
+        mischiefTimer = Timer.scheduledTimer(withTimeInterval: activeBehaviorProfile.mischiefInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.triggerMischief()
             }
@@ -372,7 +375,7 @@ final class FloatingPetWindowController {
         guard window?.isVisible == true,
               dragState.canWander,
               actor.state != .sleeping,
-              let kind = PetMischiefPolicy.availableKinds(settings: settingsStore.settings).randomElement() else {
+              let kind = nextMischiefKind() else {
             return
         }
 
@@ -616,5 +619,25 @@ final class FloatingPetWindowController {
 
     private func asset(in manifest: CharacterManifest, for state: CharacterState) -> CharacterAsset? {
         CharacterActionAssetResolver.asset(in: manifest, for: state.action)
+    }
+
+    private func nextMischiefKind() -> PetMischief? {
+        let kinds = PetMischiefPolicy.availableKinds(settings: settingsStore.settings, profile: activeBehaviorProfile)
+        let preferredKinds = kinds.filter { activeBehaviorProfile.preferredMischiefs.contains($0) }
+        if !preferredKinds.isEmpty, Double.random(in: 0...1) < 0.65 {
+            return preferredKinds.randomElement()
+        }
+        return kinds.randomElement()
+    }
+
+    private func restartBehaviorTimersIfNeeded() {
+        guard settingsStore.settings.floatingPetEnabled, window?.isVisible == true else { return }
+        if actor.state == .idle {
+            startWandering()
+        }
+        if mischiefTimer != nil {
+            stopMischief(clearOverlays: false)
+            startMischiefIfNeeded()
+        }
     }
 }
