@@ -47,13 +47,7 @@ final class CharacterManifestTests: XCTestCase {
     }
 
     func testBundledGunterManifestDeclaresDedicatedExtendedAnimations() throws {
-        let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let characterRoot = projectRoot
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("Characters")
-            .appendingPathComponent("gunter")
+        let characterRoot = try bundledCharacterRoot("gunter")
         let manifestURL = characterRoot.appendingPathComponent("manifest.json")
         let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
 
@@ -65,13 +59,7 @@ final class CharacterManifestTests: XCTestCase {
     }
 
     func testBundledDogManifestDeclaresCareAndPlayAnimations() throws {
-        let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let characterRoot = projectRoot
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("Characters")
-            .appendingPathComponent("dog")
+        let characterRoot = try bundledCharacterRoot("dog")
         let manifestURL = characterRoot.appendingPathComponent("manifest.json")
         let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
 
@@ -113,13 +101,7 @@ final class CharacterManifestTests: XCTestCase {
     }
 
     func testBundledDogAssetAuditIsValid() throws {
-        let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let characterRoot = projectRoot
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("Characters")
-            .appendingPathComponent("dog")
+        let characterRoot = try bundledCharacterRoot("dog")
         let manifestURL = characterRoot.appendingPathComponent("manifest.json")
         let manifest = try JSONDecoder().decode(CharacterManifest.self, from: Data(contentsOf: manifestURL))
 
@@ -130,13 +112,7 @@ final class CharacterManifestTests: XCTestCase {
     }
 
     func testBundledDogWalkKeepsStableVerticalScaleAcrossFrames() throws {
-        let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let walkURL = projectRoot
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("Characters")
-            .appendingPathComponent("dog")
+        let walkURL = try bundledCharacterRoot("dog")
             .appendingPathComponent("assets")
             .appendingPathComponent("walk.gif")
 
@@ -150,13 +126,7 @@ final class CharacterManifestTests: XCTestCase {
     }
 
     func testBundledDogWalkMatchesIdleVisibleScale() throws {
-        let projectRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let characterRoot = projectRoot
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("Characters")
-            .appendingPathComponent("dog")
+        let characterRoot = try bundledCharacterRoot("dog")
             .appendingPathComponent("assets")
         let idleURL = characterRoot.appendingPathComponent("idle.gif")
         let walkURL = characterRoot.appendingPathComponent("walk.gif")
@@ -241,6 +211,15 @@ final class CharacterManifestTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
         return rootURL
+    }
+
+    private func bundledCharacterRoot(_ id: String) throws -> URL {
+        let charactersRoot = try XCTUnwrap(CharacterLoader.bundledCharactersRoot(in: Bundle.main))
+        let characterRoot = charactersRoot.appendingPathComponent(id, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: characterRoot.path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        return characterRoot
     }
 
     private func makeBundleRoot() throws -> URL {

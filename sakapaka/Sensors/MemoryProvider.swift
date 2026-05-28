@@ -5,13 +5,42 @@ struct MemoryProvider: MetricProvider {
     var providedKinds: [MetricKind] { [.memory] }
 
     mutating func sample() -> [MetricValue] {
-        guard let percent = Self.readUsedPercent() else {
+        guard let readout = Self.readMemoryReadout() else {
             return [.unavailable(.memory)]
         }
-        return [MetricValue(kind: .memory, value: percent, unit: "%", state: .available, updatedAt: Date())]
+        return [Self.metricValue(
+            usedBytes: readout.usedBytes,
+            availableBytes: readout.availableBytes,
+            totalBytes: readout.totalBytes,
+            updatedAt: Date()
+        )]
     }
 
-    private static func readUsedPercent() -> Double? {
+    static func metricValue(
+        usedBytes: UInt64,
+        availableBytes: UInt64,
+        totalBytes: UInt64,
+        updatedAt: Date
+    ) -> MetricValue {
+        let percent = totalBytes > 0
+            ? min(100, max(0, Double(usedBytes) / Double(totalBytes) * 100))
+            : 0
+
+        return MetricValue(
+            kind: .memory,
+            value: percent,
+            unit: "%",
+            state: .available,
+            updatedAt: updatedAt,
+            components: [
+                "usedBytes": Double(usedBytes),
+                "availableBytes": Double(availableBytes),
+                "totalBytes": Double(totalBytes)
+            ]
+        )
+    }
+
+    private static func readMemoryReadout() -> MemoryReadout? {
         var stats = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
 
@@ -39,6 +68,13 @@ struct MemoryProvider: MetricProvider {
             return nil
         }
 
-        return min(100, max(0, Double(usedBytes) / Double(totalBytes) * 100))
+        let availableBytes = totalBytes > usedBytes ? totalBytes - usedBytes : 0
+        return MemoryReadout(usedBytes: usedBytes, availableBytes: availableBytes, totalBytes: totalBytes)
     }
+}
+
+private struct MemoryReadout {
+    let usedBytes: UInt64
+    let availableBytes: UInt64
+    let totalBytes: UInt64
 }

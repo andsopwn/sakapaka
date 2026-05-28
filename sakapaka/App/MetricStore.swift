@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class MetricStore: ObservableObject {
     @Published private(set) var snapshot: MetricSnapshot = .empty
+    @Published private(set) var history: MetricHistory
     @Published private(set) var menuBarText: String
 
     private let settingsStore: AppSettingsStore
@@ -15,8 +16,10 @@ final class MetricStore: ObservableObject {
     nonisolated(unsafe) private var timer: Timer?
 
     init(settingsStore: AppSettingsStore = AppSettingsStore(), sampler: AggregateMetricSampler = AggregateMetricSampler()) {
+        let initialHistory = MetricHistory()
         self.settingsStore = settingsStore
-        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, visibleMetrics: settingsStore.settings.visibleMenuMetrics)
+        self.history = initialHistory
+        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, settings: settingsStore.settings, history: initialHistory)
         let samplerBox = MetricSamplerBox(sampler: sampler)
         self.sampleMetrics = {
             samplerBox.sample()
@@ -25,8 +28,10 @@ final class MetricStore: ObservableObject {
     }
 
     init(settingsStore: AppSettingsStore = AppSettingsStore(), sample: @escaping @Sendable () -> MetricSnapshot) {
+        let initialHistory = MetricHistory()
         self.settingsStore = settingsStore
-        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, visibleMetrics: settingsStore.settings.visibleMenuMetrics)
+        self.history = initialHistory
+        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, settings: settingsStore.settings, history: initialHistory)
         self.sampleMetrics = sample
         observeSamplingInterval()
     }
@@ -52,8 +57,9 @@ final class MetricStore: ObservableObject {
     }
 
     func apply(snapshot: MetricSnapshot) {
+        history.record(snapshot: snapshot)
         self.snapshot = snapshot
-        menuBarText = Self.buildMenuBarText(snapshot: snapshot, visibleMetrics: settingsStore.settings.visibleMenuMetrics)
+        menuBarText = Self.buildMenuBarText(snapshot: snapshot, settings: settingsStore.settings, history: history)
     }
 
     private func observeSamplingInterval() {
@@ -68,12 +74,18 @@ final class MetricStore: ObservableObject {
             .store(in: &settingsCancellables)
 
         settingsStore.$settings
-            .map(\.visibleMenuMetrics)
-            .removeDuplicates()
+            .removeDuplicates { lhs, rhs in
+                lhs.menuBarPreset == rhs.menuBarPreset
+                    && lhs.visibleMenuMetrics == rhs.visibleMenuMetrics
+            }
             .dropFirst()
-            .sink { [weak self] visibleMetrics in
+            .sink { [weak self] settings in
                 guard let self else { return }
-                self.menuBarText = Self.buildMenuBarText(snapshot: self.snapshot, visibleMetrics: visibleMetrics)
+                self.menuBarText = Self.buildMenuBarText(
+                    snapshot: self.snapshot,
+                    settings: settings,
+                    history: self.history
+                )
             }
             .store(in: &settingsCancellables)
     }
@@ -103,7 +115,18 @@ final class MetricStore: ObservableObject {
         }
     }
 
-    private static func buildMenuBarText(snapshot: MetricSnapshot, visibleMetrics: [MetricKind]) -> String {
+    private static func buildMenuBarText(snapshot: MetricSnapshot, settings: AppSettings, history: MetricHistory) -> String {
+        let visibleMetrics: [MetricKind]
+        if settings.menuBarPreset == .auto {
+            visibleMetrics = MenuBarAutoPresetPolicy.visibleMetrics(
+                snapshot: snapshot,
+                history: history,
+                now: snapshot.sampledAt
+            )
+        } else {
+            visibleMetrics = settings.visibleMenuMetrics
+        }
+
         let parts = visibleMetrics.compactMap { kind -> String? in
             guard let value = snapshot.values[kind] else {
                 return placeholder(for: kind)

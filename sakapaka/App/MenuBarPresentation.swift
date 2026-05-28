@@ -63,6 +63,18 @@ enum MenuBarPresentation {
         return NetworkGraphSample(download: download, upload: upload, sampledAt: metric.updatedAt)
     }
 
+    static func networkHistory(from history: MetricHistory, now: Date = Date()) -> [NetworkGraphSample] {
+        history.samples(for: .network, windowSeconds: networkHistoryWindowSeconds, now: now)
+            .compactMap { point in
+                guard point.state == .available,
+                      let download = point.components["download"],
+                      let upload = point.components["upload"] else {
+                    return nil
+                }
+                return NetworkGraphSample(download: download, upload: upload, sampledAt: point.sampledAt)
+            }
+    }
+
     static func trimmedNetworkHistory(_ history: [NetworkGraphSample], now: Date = Date()) -> [NetworkGraphSample] {
         let earliestSampleDate = now.addingTimeInterval(-networkHistoryWindowSeconds)
         return history.filter { $0.sampledAt >= earliestSampleDate }

@@ -30,6 +30,7 @@ final class AppSettingsTests: XCTestCase {
     }
 
     func testMenuBarPresetsMapToExpectedMetrics() {
+        XCTAssertEqual(MenuBarPreset.auto.visibleMetrics, [.cpu, .memory, .network])
         XCTAssertEqual(MenuBarPreset.compact.visibleMetrics, [.cpu, .memory, .network])
         XCTAssertEqual(MenuBarPreset.graphOnly.visibleMetrics, [.network])
         XCTAssertEqual(MenuBarPreset.cpuRam.visibleMetrics, [.cpu, .memory])

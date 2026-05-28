@@ -7,7 +7,7 @@ final class StatusBarController: NSObject {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private var cancellables: Set<AnyCancellable> = []
-    private var networkHistory: [NetworkGraphSample] = []
+    private var currentMetricHistory: MetricHistory
     private var currentMenuBarText: String
 
     init(
@@ -17,20 +17,21 @@ final class StatusBarController: NSObject {
     ) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         currentMenuBarText = metricStore.menuBarText
+        currentMetricHistory = metricStore.history
         super.init()
 
         if let button = statusItem.button {
             button.title = ""
             button.attributedTitle = MenuBarPresentation.attributedStatusTitle(
                 text: currentMenuBarText,
-                networkHistory: networkHistory
+                networkHistory: []
             )
             button.target = self
             button.action = #selector(togglePopover)
         }
 
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 320, height: 420)
+        popover.contentSize = NSSize(width: 370, height: 620)
         popover.contentViewController = NSHostingController(
             rootView: DetailPanelView(
                 metricStore: metricStore,
@@ -49,10 +50,10 @@ final class StatusBarController: NSObject {
             }
             .store(in: &cancellables)
 
-        metricStore.$snapshot
+        metricStore.$history
             .receive(on: RunLoop.main)
-            .sink { [weak self] snapshot in
-                self?.recordNetworkSample(from: snapshot)
+            .sink { [weak self] history in
+                self?.currentMetricHistory = history
                 self?.applyStatusTitle()
             }
             .store(in: &cancellables)
@@ -69,23 +70,14 @@ final class StatusBarController: NSObject {
         }
     }
 
-    private func recordNetworkSample(from snapshot: MetricSnapshot) {
-        guard let sample = MenuBarPresentation.networkSample(from: snapshot) else {
-            networkHistory = []
-            return
-        }
-
-        networkHistory.append(sample)
-        networkHistory = MenuBarPresentation.trimmedNetworkHistory(networkHistory)
-    }
-
     private func applyStatusTitle() {
         guard let button = statusItem.button else { return }
         button.title = ""
-        networkHistory = MenuBarPresentation.trimmedNetworkHistory(networkHistory)
         button.attributedTitle = MenuBarPresentation.attributedStatusTitle(
             text: currentMenuBarText,
-            networkHistory: currentMenuBarText.contains("NET") ? networkHistory : []
+            networkHistory: currentMenuBarText.contains("NET")
+                ? MenuBarPresentation.networkHistory(from: currentMetricHistory)
+                : []
         )
     }
 }

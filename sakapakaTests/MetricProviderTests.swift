@@ -45,6 +45,30 @@ final class MetricProviderTests: XCTestCase {
         XCTAssertEqual(CPUUsageCalculator.usagePercent(previous: previous, current: current), 50.0)
     }
 
+    func testCPUMetricIncludesBreakdownLoadAndUptimeComponents() {
+        let breakdown = CPUUsageBreakdown(
+            totalPercent: 50,
+            userPercent: 25,
+            systemPercent: 15,
+            idlePercent: 50
+        )
+        let metric = CPUProvider.metricValue(
+            breakdown: breakdown,
+            loadAverages: [4.25, 2.5, 1.75],
+            uptimeSeconds: 86_400,
+            updatedAt: Date(timeIntervalSince1970: 1)
+        )
+
+        XCTAssertEqual(metric.value, 50)
+        XCTAssertEqual(metric.components["user"], 25)
+        XCTAssertEqual(metric.components["system"], 15)
+        XCTAssertEqual(metric.components["idle"], 50)
+        XCTAssertEqual(metric.components["load1"], 4.25)
+        XCTAssertEqual(metric.components["load5"], 2.5)
+        XCTAssertEqual(metric.components["load15"], 1.75)
+        XCTAssertEqual(metric.components["uptimeSeconds"], 86_400)
+    }
+
     func testNetworkRateCalculatorComputesBytesPerSecond() throws {
         let previous = NetworkByteSnapshot(received: 100, sent: 200, sampledAt: Date(timeIntervalSince1970: 0))
         let current = NetworkByteSnapshot(received: 2100, sent: 3200, sampledAt: Date(timeIntervalSince1970: 2))
@@ -70,6 +94,34 @@ final class MetricProviderTests: XCTestCase {
         XCTAssertEqual(metric.components["upload"], 2_048)
     }
 
+    func testMemoryMetricIncludesByteComponents() {
+        let metric = MemoryProvider.metricValue(
+            usedBytes: 6 * 1_024 * 1_024 * 1_024,
+            availableBytes: 2 * 1_024 * 1_024 * 1_024,
+            totalBytes: 8 * 1_024 * 1_024 * 1_024,
+            updatedAt: Date(timeIntervalSince1970: 2)
+        )
+
+        XCTAssertEqual(metric.value, 75)
+        XCTAssertEqual(metric.components["usedBytes"], Double(6 * 1_024 * 1_024 * 1_024))
+        XCTAssertEqual(metric.components["availableBytes"], Double(2 * 1_024 * 1_024 * 1_024))
+        XCTAssertEqual(metric.components["totalBytes"], Double(8 * 1_024 * 1_024 * 1_024))
+    }
+
+    func testDiskMetricIncludesByteComponents() {
+        let metric = DiskProvider.metricValue(
+            usedBytes: 75,
+            availableBytes: 25,
+            totalBytes: 100,
+            updatedAt: Date(timeIntervalSince1970: 3)
+        )
+
+        XCTAssertEqual(metric.value, 75)
+        XCTAssertEqual(metric.components["usedBytes"], 75)
+        XCTAssertEqual(metric.components["availableBytes"], 25)
+        XCTAssertEqual(metric.components["totalBytes"], 100)
+    }
+
     @MainActor
     func testMetricStoreBuildsCompactMenuText() {
         let settingsStore = AppSettingsStore(storage: .inMemory)
@@ -83,6 +135,43 @@ final class MetricProviderTests: XCTestCase {
             .memory: MetricValue(kind: .memory, value: 72, unit: "%", state: .available, updatedAt: Date())
         ], sampledAt: Date()))
         XCTAssertEqual(store.menuBarText, "CPU 42%  RAM 72%")
+    }
+
+    @MainActor
+    func testMetricStoreAutoPresetUsesThermalMetricsWhenTemperatureIsHigh() {
+        let settingsStore = AppSettingsStore(storage: .inMemory)
+        var settings = settingsStore.settings
+        settings.menuBarPreset = .auto
+        settingsStore.update(settings)
+
+        let store = MetricStore(settingsStore: settingsStore)
+        let sampledAt = Date(timeIntervalSince1970: 100)
+        store.apply(snapshot: MetricSnapshot(values: [
+            .temperature: MetricValue(kind: .temperature, value: 82, unit: "°C", state: .available, updatedAt: sampledAt),
+            .fan: MetricValue(kind: .fan, value: 3_200, unit: "RPM", state: .available, updatedAt: sampledAt),
+            .power: MetricValue(kind: .power, value: 37, unit: "W", state: .available, updatedAt: sampledAt),
+            .network: MetricValue(kind: .network, value: 2_048, unit: "B/s", state: .available, updatedAt: sampledAt)
+        ], sampledAt: sampledAt))
+
+        XCTAssertEqual(store.menuBarText, "TEMP 82°C  FAN 3200 RPM  PWR 37.0 W  NET 2.0 KB/s")
+    }
+
+    @MainActor
+    func testMetricStoreAutoPresetUsesWorkloadMetricsWhenCPUIsHigh() {
+        let settingsStore = AppSettingsStore(storage: .inMemory)
+        var settings = settingsStore.settings
+        settings.menuBarPreset = .auto
+        settingsStore.update(settings)
+
+        let store = MetricStore(settingsStore: settingsStore)
+        let sampledAt = Date(timeIntervalSince1970: 100)
+        store.apply(snapshot: MetricSnapshot(values: [
+            .cpu: MetricValue(kind: .cpu, value: 92, unit: "%", state: .available, updatedAt: sampledAt),
+            .memory: MetricValue(kind: .memory, value: 70, unit: "%", state: .available, updatedAt: sampledAt),
+            .network: MetricValue(kind: .network, value: 1_024, unit: "B/s", state: .available, updatedAt: sampledAt)
+        ], sampledAt: sampledAt))
+
+        XCTAssertEqual(store.menuBarText, "CPU 92%  RAM 70%  NET 1.0 KB/s")
     }
 
     @MainActor

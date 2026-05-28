@@ -8,17 +8,36 @@ struct CPUTickSnapshot: Equatable, Sendable {
     let nice: UInt64
 }
 
+struct CPUUsageBreakdown: Equatable, Sendable {
+    let totalPercent: Double
+    let userPercent: Double
+    let systemPercent: Double
+    let idlePercent: Double
+}
+
 enum CPUUsageCalculator {
     static func usagePercent(previous: CPUTickSnapshot, current: CPUTickSnapshot) -> Double {
+        breakdown(previous: previous, current: current).totalPercent
+    }
+
+    static func breakdown(previous: CPUTickSnapshot, current: CPUTickSnapshot) -> CPUUsageBreakdown {
         let user = current.user.saturatingSubtract(previous.user)
         let system = current.system.saturatingSubtract(previous.system)
         let idle = current.idle.saturatingSubtract(previous.idle)
         let nice = current.nice.saturatingSubtract(previous.nice)
         let total = user + system + idle + nice
         guard total > 0 else {
-            return 0
+            return CPUUsageBreakdown(totalPercent: 0, userPercent: 0, systemPercent: 0, idlePercent: 100)
         }
-        return Double(total - idle) / Double(total) * 100
+
+        let totalDouble = Double(total)
+        let idlePercent = Double(idle) / totalDouble * 100
+        return CPUUsageBreakdown(
+            totalPercent: Double(total - idle) / totalDouble * 100,
+            userPercent: Double(user + nice) / totalDouble * 100,
+            systemPercent: Double(system) / totalDouble * 100,
+            idlePercent: idlePercent
+        )
     }
 }
 
@@ -32,15 +51,45 @@ struct CPUProvider: MetricProvider {
             return [.unavailable(.cpu)]
         }
 
-        let usage: Double
+        let sampledAt = Date()
+        let breakdown: CPUUsageBreakdown
         if let previousSnapshot {
-            usage = CPUUsageCalculator.usagePercent(previous: previousSnapshot, current: current)
+            breakdown = CPUUsageCalculator.breakdown(previous: previousSnapshot, current: current)
         } else {
-            usage = 0
+            breakdown = CPUUsageBreakdown(totalPercent: 0, userPercent: 0, systemPercent: 0, idlePercent: 100)
         }
         previousSnapshot = current
 
-        return [MetricValue(kind: .cpu, value: usage, unit: "%", state: .available, updatedAt: Date())]
+        return [Self.metricValue(
+            breakdown: breakdown,
+            loadAverages: Self.readLoadAverages(),
+            uptimeSeconds: ProcessInfo.processInfo.systemUptime,
+            updatedAt: sampledAt
+        )]
+    }
+
+    static func metricValue(
+        breakdown: CPUUsageBreakdown,
+        loadAverages: [Double],
+        uptimeSeconds: TimeInterval,
+        updatedAt: Date
+    ) -> MetricValue {
+        MetricValue(
+            kind: .cpu,
+            value: breakdown.totalPercent,
+            unit: "%",
+            state: .available,
+            updatedAt: updatedAt,
+            components: [
+                "user": breakdown.userPercent,
+                "system": breakdown.systemPercent,
+                "idle": breakdown.idlePercent,
+                "load1": loadAverages.indices.contains(0) ? loadAverages[0] : 0,
+                "load5": loadAverages.indices.contains(1) ? loadAverages[1] : 0,
+                "load15": loadAverages.indices.contains(2) ? loadAverages[2] : 0,
+                "uptimeSeconds": uptimeSeconds
+            ]
+        )
     }
 
     private static func readTicks() -> CPUTickSnapshot? {
@@ -80,6 +129,15 @@ struct CPUProvider: MetricProvider {
         }
 
         return CPUTickSnapshot(user: user, system: system, idle: idle, nice: nice)
+    }
+
+    private static func readLoadAverages() -> [Double] {
+        var loadAverages = [Double](repeating: 0, count: 3)
+        let count = getloadavg(&loadAverages, Int32(loadAverages.count))
+        guard count > 0 else {
+            return [0, 0, 0]
+        }
+        return loadAverages
     }
 }
 

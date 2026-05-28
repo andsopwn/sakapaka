@@ -25,4 +25,34 @@ final class SensorDiagnosticsTests: XCTestCase {
 
         XCTAssertEqual(SensorDiagnostics.summary(for: snapshot), "SMC sensors: all available")
     }
+
+    func testDiagnosticsIncludeRecentAveragePeakAndLastSuccessFromHistory() throws {
+        var history = MetricHistory(retentionSeconds: 900)
+        history.record(snapshot: temperatureSnapshot(70, sampledAt: Date(timeIntervalSince1970: 0)))
+        history.record(snapshot: temperatureSnapshot(80, sampledAt: Date(timeIntervalSince1970: 30)))
+        let currentSnapshot = temperatureSnapshot(82, sampledAt: Date(timeIntervalSince1970: 60))
+        history.record(snapshot: currentSnapshot)
+
+        let rows = SensorDiagnostics.rows(
+            from: currentSnapshot,
+            history: history,
+            now: Date(timeIntervalSince1970: 60)
+        )
+        let temperature = try XCTUnwrap(rows.first { $0.kind == .temperature })
+
+        XCTAssertEqual(temperature.valueSummary, "Now 82°C · Avg 77°C · Peak 82°C")
+        XCTAssertEqual(temperature.lastSuccessSummary, "Last read just now")
+    }
+
+    private func temperatureSnapshot(_ value: Double, sampledAt: Date) -> MetricSnapshot {
+        MetricSnapshot(values: [
+            .temperature: MetricValue(
+                kind: .temperature,
+                value: value,
+                unit: "°C",
+                state: .available,
+                updatedAt: sampledAt
+            )
+        ], sampledAt: sampledAt)
+    }
 }

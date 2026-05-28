@@ -118,6 +118,25 @@ final class MenuBarPresentationTests: XCTestCase {
     }
 
     @MainActor
+    func testNetworkHistoryCanBeExtractedFromMetricHistory() {
+        var history = MetricHistory(retentionSeconds: 900)
+        history.record(snapshot: networkSnapshot(download: 1_024, upload: 512, sampledAt: Date(timeIntervalSince1970: 10)))
+        history.record(snapshot: networkSnapshot(download: 2_048, upload: 1_024, sampledAt: Date(timeIntervalSince1970: 20)))
+
+        let samples = MenuBarPresentation.networkHistory(
+            from: history,
+            now: Date(timeIntervalSince1970: 20)
+        )
+
+        XCTAssertEqual(samples.map(\.download), [1_024, 2_048])
+        XCTAssertEqual(samples.map(\.upload), [512, 1_024])
+        XCTAssertEqual(samples.map(\.sampledAt), [
+            Date(timeIntervalSince1970: 10),
+            Date(timeIntervalSince1970: 20)
+        ])
+    }
+
+    @MainActor
     func testNetworkGraphPointsPlaceUploadAboveMidlineAndDownloadBelow() throws {
         let points = try XCTUnwrap(MenuBarPresentation.networkGraphPoints(
             for: [
@@ -185,6 +204,19 @@ final class MenuBarPresentationTests: XCTestCase {
 
     private func titleContainsAttachment(_ title: NSAttributedString) -> Bool {
         firstAttachment(in: title) != nil
+    }
+
+    private func networkSnapshot(download: Double, upload: Double, sampledAt: Date) -> MetricSnapshot {
+        MetricSnapshot(values: [
+            .network: MetricValue(
+                kind: .network,
+                value: download + upload,
+                unit: "B/s",
+                state: .available,
+                updatedAt: sampledAt,
+                components: ["download": download, "upload": upload]
+            )
+        ], sampledAt: sampledAt)
     }
 
     private func firstAttachment(in title: NSAttributedString) -> NSTextAttachment? {

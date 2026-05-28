@@ -85,18 +85,28 @@ struct SensorDiagnosticRow: Equatable, Sendable {
     let kind: MetricKind
     let status: String
     let hint: String
+    let valueSummary: String?
+    let lastSuccessSummary: String?
 }
 
 enum SensorDiagnostics {
     static let diagnosedKinds: [MetricKind] = [.temperature, .fan, .power]
+    static let statsWindowSeconds: TimeInterval = MetricHistory.defaultRetentionSeconds
 
-    static func rows(from snapshot: MetricSnapshot) -> [SensorDiagnosticRow] {
+    static func rows(
+        from snapshot: MetricSnapshot,
+        history: MetricHistory? = nil,
+        now: Date = Date()
+    ) -> [SensorDiagnosticRow] {
         diagnosedKinds.map { kind in
             let state = snapshot.values[kind]?.state ?? .temporarilyUnavailable
+            let stats = history?.statistics(for: kind, windowSeconds: statsWindowSeconds, now: now)
             return SensorDiagnosticRow(
                 kind: kind,
                 status: state.displayText,
-                hint: hint(for: state)
+                hint: hint(for: state),
+                valueSummary: stats.map { valueSummary(for: kind, stats: $0) },
+                lastSuccessSummary: stats.map { lastSuccessSummary(lastAvailableAt: $0.lastAvailableAt, now: now) }
             )
         }
     }
@@ -130,6 +140,38 @@ enum SensorDiagnostics {
             return "Waiting for the next SMC sample."
         case .unknownFailure:
             return "Sensor read failed; restart sakapaka if it persists."
+        }
+    }
+
+    private static func valueSummary(for kind: MetricKind, stats: MetricHistoryStats) -> String {
+        "Now \(formatted(stats.latestValue, for: kind)) · Avg \(formatted(stats.averageValue, for: kind)) · Peak \(formatted(stats.maximumValue, for: kind))"
+    }
+
+    private static func lastSuccessSummary(lastAvailableAt: Date, now: Date) -> String {
+        let age = max(0, now.timeIntervalSince(lastAvailableAt))
+        if age < 1 {
+            return "Last read just now"
+        }
+        if age < 60 {
+            return "Last read \(Int(age.rounded()))s ago"
+        }
+
+        let minutes = Int((age / 60).rounded())
+        return "Last read \(minutes)m ago"
+    }
+
+    private static func formatted(_ value: Double, for kind: MetricKind) -> String {
+        switch kind {
+        case .cpu, .memory, .disk:
+            return MetricFormatter.percent(value)
+        case .network:
+            return "\(MetricFormatter.bytes(value))/s"
+        case .temperature:
+            return MetricFormatter.temperatureCelsius(value)
+        case .fan:
+            return MetricFormatter.fanRPM(value)
+        case .power:
+            return MetricFormatter.powerWatts(value)
         }
     }
 }

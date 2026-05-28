@@ -2,6 +2,7 @@ import Foundation
 
 enum MenuBarPreset: String, Codable, CaseIterable, Equatable, Sendable {
     case custom
+    case auto
     case compact
     case graphOnly
     case cpuRam
@@ -12,6 +13,8 @@ enum MenuBarPreset: String, Codable, CaseIterable, Equatable, Sendable {
         switch self {
         case .custom:
             return "Custom"
+        case .auto:
+            return "Auto"
         case .compact:
             return "Compact"
         case .graphOnly:
@@ -29,6 +32,8 @@ enum MenuBarPreset: String, Codable, CaseIterable, Equatable, Sendable {
         switch self {
         case .custom:
             return []
+        case .auto:
+            return [.cpu, .memory, .network]
         case .compact:
             return [.cpu, .memory, .network]
         case .graphOnly:
