@@ -2,6 +2,50 @@ import XCTest
 @testable import sakapaka
 
 final class MetricProviderTests: XCTestCase {
+    func testSlowProviderReusesFailuresUntilItsNextReadAndThenRecovers() {
+        struct Counter: MetricProvider {
+            var providedKinds: [MetricKind] { [.disk] }
+            var calls = 0
+            mutating func sample() -> [MetricValue] {
+                calls += 1
+                if calls == 1 { return [.unavailable(.disk)] }
+                return [MetricValue(kind: .disk, value: Double(calls), unit: "%", state: .available, updatedAt: Date())]
+            }
+        }
+        let start = ContinuousClock.now
+        var provider = ThrottledMetricProvider(Counter(), interval: .seconds(30))
+        let first = provider.sample(at: start)
+        XCTAssertEqual(first.first?.state, .temporarilyUnavailable)
+        XCTAssertEqual(provider.sample(at: start + .seconds(29)), first)
+        XCTAssertEqual(provider.sample(at: start + .seconds(30)).first?.value, 2)
+    }
+
+    func testCPUTicksHandleCounterRollover() {
+        let before = CPUTickSnapshot(user: UInt32.max, system: 10, idle: 20, nice: 0)
+        let after = CPUTickSnapshot(user: 1, system: 10, idle: 22, nice: 0)
+        XCTAssertEqual(CPUUsageCalculator.usagePercent(previous: before, current: after), 50)
+    }
+
+    @MainActor
+    func testMenuBarPublishesOnlyChangedDisplayAndAppliesTemperatureUnitImmediately() {
+        let settingsStore = AppSettingsStore(storage: .inMemory)
+        var settings = settingsStore.settings
+        settings.visibleMenuMetrics = [.temperature]
+        settingsStore.update(settings)
+        let store = MetricStore(settingsStore: settingsStore)
+        var titles: [String] = []
+        let subscription = store.menuBar.sink { titles.append($0.text) }
+        defer { subscription.cancel() }
+        for time in [1.0, 2.0] {
+            let now = Date(timeIntervalSince1970: time)
+            let value = MetricValue(kind: .temperature, value: 20, unit: "°C", state: .available, updatedAt: now)
+            store.apply(snapshot: MetricSnapshot(values: [.temperature: value], sampledAt: now))
+        }
+        settings.temperatureUnit = .fahrenheit
+        settingsStore.update(settings)
+        XCTAssertEqual(titles, ["TEMP --", "TEMP 20°C", "TEMP 68°F"])
+    }
+
     func testRoutingTableParserCountsValidIfInfo2Message() throws {
         let sampledAt = Date(timeIntervalSince1970: 10)
         let bytes = routingTableBytes(received: 1_234, sent: 5_678)
@@ -134,7 +178,7 @@ final class MetricProviderTests: XCTestCase {
             .cpu: MetricValue(kind: .cpu, value: 42, unit: "%", state: .available, updatedAt: Date()),
             .memory: MetricValue(kind: .memory, value: 72, unit: "%", state: .available, updatedAt: Date())
         ], sampledAt: Date()))
-        XCTAssertEqual(store.menuBarText, "CPU 42%  RAM 72%")
+        XCTAssertEqual(store.menuBar.value.text, "CPU 42%  RAM 72%")
     }
 
     @MainActor
@@ -153,7 +197,7 @@ final class MetricProviderTests: XCTestCase {
             .network: MetricValue(kind: .network, value: 2_048, unit: "B/s", state: .available, updatedAt: sampledAt)
         ], sampledAt: sampledAt))
 
-        XCTAssertEqual(store.menuBarText, "TEMP 82°C  FAN 3200 RPM  PWR 37.0 W  NET 2.0 KB/s")
+        XCTAssertEqual(store.menuBar.value.text, "TEMP 82°C  FAN 3200 RPM  PWR 37.0 W  NET 2.0 KB/s")
     }
 
     @MainActor
@@ -171,7 +215,7 @@ final class MetricProviderTests: XCTestCase {
             .network: MetricValue(kind: .network, value: 1_024, unit: "B/s", state: .available, updatedAt: sampledAt)
         ], sampledAt: sampledAt))
 
-        XCTAssertEqual(store.menuBarText, "CPU 92%  RAM 70%  NET 1.0 KB/s")
+        XCTAssertEqual(store.menuBar.value.text, "CPU 92%  RAM 70%  NET 1.0 KB/s")
     }
 
     @MainActor
@@ -184,11 +228,11 @@ final class MetricProviderTests: XCTestCase {
         let store = MetricStore(settingsStore: settingsStore)
         store.apply(snapshot: .empty)
 
-        XCTAssertEqual(store.menuBarText, "TEMP --  FAN --")
+        XCTAssertEqual(store.menuBar.value.text, "TEMP --  FAN --")
     }
 
     @MainActor
-    func testMetricStorePollUsesInjectedSamplerAndUpdatesMenuText() {
+    func testMetricStorePollUsesInjectedSamplerAndUpdatesMenuText() async {
         let settingsStore = AppSettingsStore(storage: .inMemory)
         var settings = settingsStore.settings
         settings.visibleMenuMetrics = [.network]
@@ -200,9 +244,9 @@ final class MetricProviderTests: XCTestCase {
             ], sampledAt: Date())
         })
 
-        store.poll()
+        await store.poll()
 
-        XCTAssertEqual(store.menuBarText, "NET 2.0 KB/s")
+        XCTAssertEqual(store.menuBar.value.text, "NET 2.0 KB/s")
     }
 
     @MainActor
@@ -221,7 +265,7 @@ final class MetricProviderTests: XCTestCase {
         settings.visibleMenuMetrics = [.memory]
         settingsStore.update(settings)
 
-        XCTAssertEqual(store.menuBarText, "RAM 72%")
+        XCTAssertEqual(store.menuBar.value.text, "RAM 72%")
     }
 
     @MainActor
@@ -235,12 +279,12 @@ final class MetricProviderTests: XCTestCase {
         store.apply(snapshot: MetricSnapshot(values: [
             .cpu: MetricValue(kind: .cpu, value: 42, unit: "%", state: .available, updatedAt: Date())
         ], sampledAt: Date()))
-        XCTAssertEqual(store.menuBarText, "CPU 42%")
+        XCTAssertEqual(store.menuBar.value.text, "CPU 42%")
 
         settings.visibleMenuMetrics = []
         settingsStore.update(settings)
 
-        XCTAssertEqual(store.menuBarText, "sakapaka")
+        XCTAssertEqual(store.menuBar.value.text, "sakapaka")
     }
 
     @MainActor
@@ -249,7 +293,7 @@ final class MetricProviderTests: XCTestCase {
         let expectation = expectation(description: "background sample completed")
         let probe = BackgroundSampleProbe(expectation: expectation)
         let store = MetricStore(settingsStore: settingsStore, sample: {
-            probe.record(isMainThread: Thread.isMainThread)
+            probe.recordCurrentThread()
             return .empty
         })
 
@@ -261,14 +305,15 @@ final class MetricProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testMetricStoreRestartsActiveTimerWhenSamplingIntervalChanges() async {
+    func testMetricStoreUsesNewIntervalForRecurringSamples() async {
         let settingsStore = AppSettingsStore(storage: .inMemory)
         var settings = settingsStore.settings
-        settings.samplingIntervalSeconds = 60
+        settings.samplingIntervalSeconds = 5
         settingsStore.update(settings)
 
         let firstSample = expectation(description: "initial sample completed")
-        let secondSample = expectation(description: "rescheduled sample completed")
+        let secondSample = expectation(description: "two samples at the new interval")
+        secondSample.expectedFulfillmentCount = 2
         let probe = SampleCountProbe(firstSample: firstSample, secondSample: secondSample)
         let store = MetricStore(settingsStore: settingsStore, sample: {
             probe.recordSample()
@@ -280,11 +325,100 @@ final class MetricProviderTests: XCTestCase {
         await fulfillment(of: [firstSample], timeout: 2)
 
         settings = settingsStore.settings
-        settings.samplingIntervalSeconds = 0.05
+        settings.samplingIntervalSeconds = 0.5
         settingsStore.update(settings)
 
-        await fulfillment(of: [secondSample], timeout: 1)
-        XCTAssertGreaterThanOrEqual(probe.sampleCount(), 2)
+        await fulfillment(of: [secondSample], timeout: 2)
+        XCTAssertGreaterThanOrEqual(probe.sampleCount(), 3)
+    }
+
+    @MainActor
+    func testLowPowerSamplingTracksPopoverAndPreferenceAcrossRestarts() {
+        let settingsStore = AppSettingsStore(storage: .inMemory)
+        let store = MetricStore(settingsStore: settingsStore) { .empty }
+        var settings = settingsStore.settings
+
+        store.isLowPowerModeEnabled = true
+        XCTAssertNil(store.activeSamplingInterval)
+        store.start()
+        defer { store.stop() }
+        XCTAssertEqual(store.activeSamplingInterval, 5)
+        XCTAssertEqual(settingsStore.settings.samplingIntervalSeconds, settings.samplingIntervalSeconds)
+
+        settings.samplingIntervalSeconds = 0.5
+        settingsStore.update(settings)
+        XCTAssertEqual(store.activeSamplingInterval, 5)
+        store.isDetailPopoverShown = true
+        XCTAssertEqual(store.activeSamplingInterval, 0.5)
+        settings.samplingIntervalSeconds = 2
+        settingsStore.update(settings)
+        XCTAssertEqual(store.activeSamplingInterval, 2)
+        store.isDetailPopoverShown = false
+        XCTAssertEqual(store.activeSamplingInterval, 5)
+        store.isLowPowerModeEnabled = false
+        XCTAssertEqual(store.activeSamplingInterval, 2)
+        store.isLowPowerModeEnabled = true
+        XCTAssertEqual(store.activeSamplingInterval, 5)
+        XCTAssertEqual(settingsStore.settings.samplingIntervalSeconds, 2)
+
+        store.stop()
+        store.isLowPowerModeEnabled = false
+        store.isDetailPopoverShown = true
+        settings.samplingIntervalSeconds = 0.75
+        settingsStore.update(settings)
+        XCTAssertNil(store.activeSamplingInterval)
+        store.start()
+        XCTAssertEqual(store.activeSamplingInterval, 0.75)
+    }
+
+    @MainActor
+    func testUnchangedEffectiveIntervalKeepsInFlightSample() async {
+        let settingsStore = AppSettingsStore(storage: .inMemory)
+        let began = expectation(description: "first sample started")
+        let finished = expectation(description: "first sample finished without cancellation")
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let store = MetricStore(settingsStore: settingsStore) {
+            began.fulfill()
+            for await _ in gate { break }
+            XCTAssertFalse(Task.isCancelled)
+            finished.fulfill()
+            return .empty
+        }
+
+        store.isLowPowerModeEnabled = true
+        store.start()
+        defer { store.stop() }
+        await fulfillment(of: [began], timeout: 2)
+
+        var settings = settingsStore.settings
+        settings.samplingIntervalSeconds = 5
+        settingsStore.update(settings)
+        store.isDetailPopoverShown = true
+        store.isLowPowerModeEnabled = false
+        store.isDetailPopoverShown = false
+        store.start()
+
+        release.finish()
+        await fulfillment(of: [finished], timeout: 2)
+    }
+
+    @MainActor
+    func testCancelledInFlightSampleCannotOverwriteNewData() async {
+        let began = expectation(description: "old sample started")
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let store = MetricStore(settingsStore: AppSettingsStore(storage: .inMemory)) {
+            began.fulfill()
+            for await _ in gate { break }
+            return .empty
+        }
+        let poll = Task { await store.poll() }
+        await fulfillment(of: [began], timeout: 2)
+        poll.cancel()
+        let newer = MetricSnapshot(values: [:], sampledAt: Date())
+        store.apply(snapshot: newer)
+        release.finish()
+        await poll.value
+        XCTAssertEqual(store.snapshot, newer)
     }
 
     @MainActor
@@ -297,7 +431,7 @@ final class MetricProviderTests: XCTestCase {
         let store = MetricStore(settingsStore: settingsStore)
         store.apply(snapshot: .empty)
 
-        XCTAssertEqual(store.menuBarText, "sakapaka")
+        XCTAssertEqual(store.menuBar.value.text, "sakapaka")
     }
 
     @MainActor
@@ -309,7 +443,7 @@ final class MetricProviderTests: XCTestCase {
 
         let store = MetricStore(settingsStore: settingsStore)
 
-        XCTAssertEqual(store.menuBarText, "sakapaka")
+        XCTAssertEqual(store.menuBar.value.text, "sakapaka")
     }
 
     private func routingTableBytes(received: UInt64, sent: UInt64, flags: Int32 = Int32(IFF_UP)) -> [UInt8] {
@@ -352,7 +486,7 @@ private final class SampleCountProbe: @unchecked Sendable {
 
         if currentCount == 1 {
             firstSample.fulfill()
-        } else if currentCount == 2 {
+        } else if currentCount <= 3 {
             secondSample.fulfill()
         }
     }
@@ -373,9 +507,9 @@ private final class BackgroundSampleProbe: @unchecked Sendable {
         self.expectation = expectation
     }
 
-    func record(isMainThread: Bool) {
+    func recordCurrentThread() {
         lock.lock()
-        recordedIsMainThread = isMainThread
+        recordedIsMainThread = Thread.isMainThread
         lock.unlock()
         expectation.fulfill()
     }

@@ -28,7 +28,7 @@ enum SMCReadError: Error, Equatable, Sendable {
 }
 
 protocol SMCBackend {
-    func readSensors() -> Result<SMCSensorReadout, SMCReadError>
+    mutating func readSensors() -> Result<SMCSensorReadout, SMCReadError>
 }
 
 enum SMCSensorKeyCatalog {
@@ -61,7 +61,11 @@ struct SMCClient: SMCBackend {
     private static let appleSMCServiceName = "AppleSMC"
     private static let smcCallSelector: UInt32 = 2
 
-    func readSensors() -> Result<SMCSensorReadout, SMCReadError> {
+    private var temperatureKey: String?
+    private var fanKey: String?
+    private var powerKey: String?
+
+    mutating func readSensors() -> Result<SMCSensorReadout, SMCReadError> {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(Self.appleSMCServiceName))
         guard service != IO_OBJECT_NULL else {
             return .failure(.unsupportedHardware)
@@ -78,20 +82,27 @@ struct SMCClient: SMCBackend {
         }
         defer { IOServiceClose(connection) }
 
-        let temperatureResult = firstDecodedValue(
+        return readSensors { Self.readValue(for: $0, connection: connection) }
+    }
+
+    mutating func readSensors(using readValue: (String) -> Result<Double?, SMCReadError>) -> Result<SMCSensorReadout, SMCReadError> {
+        let temperatureResult = Self.firstDecodedValue(
             for: SMCSensorKeyCatalog.temperatureKeys,
-            connection: connection,
-            acceptedRange: -40...130
+            preferredKey: &temperatureKey,
+            acceptedRange: -40...130,
+            readValue: readValue
         )
-        let fanResult = firstDecodedValue(
+        let fanResult = Self.firstDecodedValue(
             for: SMCSensorKeyCatalog.fanRPMKeys,
-            connection: connection,
-            acceptedRange: 1...20_000
+            preferredKey: &fanKey,
+            acceptedRange: 0...20_000,
+            readValue: readValue
         )
-        let powerResult = firstDecodedValue(
+        let powerResult = Self.firstDecodedValue(
             for: SMCSensorKeyCatalog.powerKeys,
-            connection: connection,
-            acceptedRange: 0.01...500
+            preferredKey: &powerKey,
+            acceptedRange: 0.01...500,
+            readValue: readValue
         )
         let results = [temperatureResult, fanResult, powerResult]
 
@@ -110,16 +121,28 @@ struct SMCClient: SMCBackend {
         return .success(SMCSensorReadout(temperatureCelsius: temperature, fanRPM: fan, powerWatts: power))
     }
 
-    private func firstDecodedValue(
+    private static func firstDecodedValue(
         for keys: [String],
-        connection: io_connect_t,
-        acceptedRange: ClosedRange<Double>? = nil
+        preferredKey: inout String?,
+        acceptedRange: ClosedRange<Double>,
+        readValue: (String) -> Result<Double?, SMCReadError>
     ) -> Result<Double?, SMCReadError> {
+        let preferredResult = preferredKey.map(readValue)
+        if let value = preferredResult?.valueOrNil, acceptedRange.contains(value) {
+            return .success(value)
+        }
+        if preferredResult?.failure == .notAuthorized {
+            return .failure(.notAuthorized)
+        }
+
         var lastFailure: SMCReadError?
         for key in keys {
-            switch readValue(for: key, connection: connection) {
+            // Reuse the first probe at its catalog position to preserve failure precedence.
+            let result = (key == preferredKey ? preferredResult : nil) ?? readValue(key)
+            switch result {
             case .success(let value):
-                if let value, acceptedRange?.contains(value) ?? true {
+                if let value, acceptedRange.contains(value) {
+                    preferredKey = key
                     return .success(value)
                 }
             case .failure(.notAuthorized):
@@ -134,7 +157,7 @@ struct SMCClient: SMCBackend {
         return .success(nil)
     }
 
-    private func readValue(for key: String, connection: io_connect_t) -> Result<Double?, SMCReadError> {
+    private static func readValue(for key: String, connection: io_connect_t) -> Result<Double?, SMCReadError> {
         guard let keyCode = SMCParameterCodec.keyCode(for: key) else {
             return .success(nil)
         }
@@ -157,7 +180,7 @@ struct SMCClient: SMCBackend {
         }
     }
 
-    private func readKeyInfo(keyCode: UInt32, connection: io_connect_t) -> Result<SMCKeyInfo, SMCReadError> {
+    private static func readKeyInfo(keyCode: UInt32, connection: io_connect_t) -> Result<SMCKeyInfo, SMCReadError> {
         let input = SMCParameterCodec.makeKeyInfoRequest(keyCode: keyCode)
         switch callSMC(connection: connection, input: input) {
         case .success(let output):
@@ -170,7 +193,7 @@ struct SMCClient: SMCBackend {
         }
     }
 
-    private func readBytes(keyCode: UInt32, keyInfo: SMCKeyInfo, connection: io_connect_t) -> Result<[UInt8], SMCReadError> {
+    private static func readBytes(keyCode: UInt32, keyInfo: SMCKeyInfo, connection: io_connect_t) -> Result<[UInt8], SMCReadError> {
         let input = SMCParameterCodec.makeReadBytesRequest(keyCode: keyCode, keyInfo: keyInfo)
         switch callSMC(connection: connection, input: input) {
         case .success(let output):
@@ -183,7 +206,7 @@ struct SMCClient: SMCBackend {
         }
     }
 
-    private func callSMC(connection: io_connect_t, input: [UInt8]) -> Result<[UInt8], SMCTransactionError> {
+    private static func callSMC(connection: io_connect_t, input: [UInt8]) -> Result<[UInt8], SMCTransactionError> {
         var output = [UInt8](repeating: 0, count: SMCParameterCodec.parameterSize)
         var outputSize = MemoryLayout<UInt8>.stride * output.count
 
@@ -222,8 +245,7 @@ enum SMCTransactionValidator {
             return .failure(.temporarilyUnavailable)
         }
 
-        let returnedOutput = Array(output.prefix(outputSize))
-        let status = SMCParameterCodec.commandStatus(from: returnedOutput)
+        let status = SMCParameterCodec.commandStatus(from: output)
         guard status.result == SMCParameterCodec.successResult, status.status == 0 else {
             if status.result == SMCParameterCodec.keyNotFoundResult {
                 return .failure(.temporarilyUnavailable)
@@ -231,7 +253,7 @@ enum SMCTransactionValidator {
             return .failure(.unknownFailure)
         }
 
-        return .success(returnedOutput)
+        return .success(outputSize == output.count ? output : Array(output.prefix(outputSize)))
     }
 }
 
@@ -308,14 +330,8 @@ enum SMCParameterCodec {
     }
 
     static func keyCode(for key: String) -> UInt32? {
-        let scalars = Array(key.utf8)
-        guard scalars.count == 4 else {
-            return nil
-        }
-        return UInt32(scalars[0]) << 24
-            | UInt32(scalars[1]) << 16
-            | UInt32(scalars[2]) << 8
-            | UInt32(scalars[3])
+        guard key.utf8.count == 4 else { return nil }
+        return key.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
     }
 
     private static func writeNativeUInt32(_ value: UInt32, to bytes: inout [UInt8], at offset: Int) {

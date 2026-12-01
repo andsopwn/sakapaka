@@ -1,221 +1,169 @@
+import Combine
 import Foundation
 
-struct DetailPanelModel: Equatable {
-    let sections: [DetailPanelSection]
+enum HistoryRange: Int, CaseIterable {
+    case oneMinute = 1
+    case fiveMinutes = 5
+    case fifteenMinutes = 15
 
-    init(
-        snapshot: MetricSnapshot,
-        history: MetricHistory,
-        samplingIntervalSeconds: TimeInterval,
-        now: Date = Date()
-    ) {
-        sections = [
-            Self.cpuSection(snapshot: snapshot, history: history, now: now),
-            Self.memorySection(snapshot: snapshot, history: history, now: now),
-            Self.networkSection(snapshot: snapshot, history: history, now: now),
-            Self.sensorsSection(snapshot: snapshot, history: history, now: now),
-            Self.diskSection(snapshot: snapshot, history: history, now: now),
-            Self.statusSection(snapshot: snapshot, samplingIntervalSeconds: samplingIntervalSeconds)
-        ]
-    }
-
-    private static func cpuSection(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> DetailPanelSection {
-        let metric = snapshot.values[.cpu]
-        let stats = history.statistics(for: .cpu, windowSeconds: 60, now: now)
-        return DetailPanelSection(
-            id: "cpu",
-            title: "CPU",
-            rows: [
-                DetailPanelRow(label: "Usage", value: metricValue(metric, formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "User", value: componentValue(metric, "user", formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "System", value: componentValue(metric, "system", formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "Idle", value: componentValue(metric, "idle", formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "Load Avg", value: loadAverageValue(metric)),
-                DetailPanelRow(label: "Uptime", value: uptimeValue(metric)),
-                DetailPanelRow(label: "Avg 1m", value: stats.map { MetricFormatter.percent($0.averageValue) } ?? "--"),
-                DetailPanelRow(label: "Peak 1m", value: stats.map { MetricFormatter.percent($0.maximumValue) } ?? "--")
-            ],
-            graph: .single(.cpu)
-        )
-    }
-
-    private static func memorySection(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> DetailPanelSection {
-        let metric = snapshot.values[.memory]
-        let stats = history.statistics(for: .memory, windowSeconds: 60, now: now)
-        return DetailPanelSection(
-            id: "memory",
-            title: "Memory",
-            rows: [
-                DetailPanelRow(label: "Used", value: metricValue(metric, formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "Used Bytes", value: componentBytes(metric, "usedBytes")),
-                DetailPanelRow(label: "Available", value: componentBytes(metric, "availableBytes")),
-                DetailPanelRow(label: "Total", value: componentBytes(metric, "totalBytes")),
-                DetailPanelRow(label: "Avg 1m", value: stats.map { MetricFormatter.percent($0.averageValue) } ?? "--"),
-                DetailPanelRow(label: "Peak 1m", value: stats.map { MetricFormatter.percent($0.maximumValue) } ?? "--")
-            ],
-            graph: .single(.memory)
-        )
-    }
-
-    private static func networkSection(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> DetailPanelSection {
-        let metric = snapshot.values[.network]
-        let downloadStats = history.componentStatistics(for: .network, component: "download", windowSeconds: 60, now: now)
-        let uploadStats = history.componentStatistics(for: .network, component: "upload", windowSeconds: 60, now: now)
-
-        return DetailPanelSection(
-            id: "network",
-            title: "Network",
-            rows: [
-                DetailPanelRow(label: "Download", value: rateValue(metric?.components["download"])),
-                DetailPanelRow(label: "Upload", value: rateValue(metric?.components["upload"])),
-                DetailPanelRow(label: "Avg ↓", value: downloadStats.map { rateValue($0.averageValue) } ?? "--"),
-                DetailPanelRow(label: "Peak ↓", value: downloadStats.map { rateValue($0.maximumValue) } ?? "--"),
-                DetailPanelRow(label: "Avg ↑", value: uploadStats.map { rateValue($0.averageValue) } ?? "--"),
-                DetailPanelRow(label: "Peak ↑", value: uploadStats.map { rateValue($0.maximumValue) } ?? "--")
-            ],
-            graph: .network
-        )
-    }
-
-    private static func sensorsSection(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> DetailPanelSection {
-        let rows = SensorDiagnostics.rows(from: snapshot, history: history, now: now).map { diagnostic in
-            DetailPanelRow(
-                label: diagnostic.kind.shortLabel,
-                value: diagnostic.valueSummary ?? diagnostic.status,
-                detail: diagnostic.lastSuccessSummary ?? diagnostic.hint
-            )
-        }
-        return DetailPanelSection(id: "sensors", title: "Sensors", rows: rows, graph: nil)
-    }
-
-    private static func diskSection(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> DetailPanelSection {
-        let metric = snapshot.values[.disk]
-        let stats = history.statistics(for: .disk, windowSeconds: 60, now: now)
-        return DetailPanelSection(
-            id: "disk",
-            title: "Disk",
-            rows: [
-                DetailPanelRow(label: "Used", value: metricValue(metric, formatter: MetricFormatter.percent)),
-                DetailPanelRow(label: "Used Bytes", value: componentBytes(metric, "usedBytes")),
-                DetailPanelRow(label: "Available", value: componentBytes(metric, "availableBytes")),
-                DetailPanelRow(label: "Total", value: componentBytes(metric, "totalBytes")),
-                DetailPanelRow(label: "Avg 1m", value: stats.map { MetricFormatter.percent($0.averageValue) } ?? "--"),
-                DetailPanelRow(label: "Peak 1m", value: stats.map { MetricFormatter.percent($0.maximumValue) } ?? "--")
-            ],
-            graph: .single(.disk)
-        )
-    }
-
-    private static func statusSection(
-        snapshot: MetricSnapshot,
-        samplingIntervalSeconds: TimeInterval
-    ) -> DetailPanelSection {
-        DetailPanelSection(
-            id: "status",
-            title: "Status",
-            rows: [
-                DetailPanelRow(label: "Sampling", value: String(format: "%.1fs", samplingIntervalSeconds)),
-                DetailPanelRow(label: "Last Update", value: lastUpdateValue(snapshot.sampledAt)),
-                DetailPanelRow(label: "Sensors", value: SensorDiagnostics.summary(for: snapshot))
-            ],
-            graph: nil
-        )
-    }
-
-    private static func metricValue(_ metric: MetricValue?, formatter: (Double) -> String) -> String {
-        guard let metric, metric.state == .available, let value = metric.value else {
-            return metric?.state.displayText ?? "--"
-        }
-        return formatter(value)
-    }
-
-    private static func componentValue(
-        _ metric: MetricValue?,
-        _ component: String,
-        formatter: (Double) -> String
-    ) -> String {
-        guard let metric, metric.state == .available, let value = metric.components[component] else {
-            return "--"
-        }
-        return formatter(value)
-    }
-
-    private static func componentBytes(_ metric: MetricValue?, _ component: String) -> String {
-        componentValue(metric, component, formatter: MetricFormatter.bytes)
-    }
-
-    private static func rateValue(_ value: Double?) -> String {
-        guard let value else {
-            return "--"
-        }
-        return "\(MetricFormatter.bytes(value))/s"
-    }
-
-    private static func loadAverageValue(_ metric: MetricValue?) -> String {
-        guard let metric, metric.state == .available else {
-            return "--"
-        }
-        let load1 = metric.components["load1"] ?? 0
-        let load5 = metric.components["load5"] ?? 0
-        let load15 = metric.components["load15"] ?? 0
-        return String(format: "%.2f / %.2f / %.2f", load1, load5, load15)
-    }
-
-    private static func uptimeValue(_ metric: MetricValue?) -> String {
-        guard let seconds = metric?.components["uptimeSeconds"] else {
-            return "--"
-        }
-        return formatDuration(seconds)
-    }
-
-    private static func formatDuration(_ seconds: TimeInterval) -> String {
-        let totalMinutes = max(0, Int(seconds / 60))
-        let days = totalMinutes / (24 * 60)
-        let hours = (totalMinutes % (24 * 60)) / 60
-        let minutes = totalMinutes % 60
-
-        if days > 0 {
-            return "\(days)d \(hours)h \(minutes)m"
-        }
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        }
-        return "\(minutes)m"
-    }
-
-    private static func lastUpdateValue(_ date: Date) -> String {
-        if date == MetricSnapshot.empty.sampledAt {
-            return "Waiting"
-        }
-        let formatter = DateFormatter()
-        formatter.timeStyle = .medium
-        formatter.dateStyle = .none
-        return formatter.string(from: date)
-    }
+    var seconds: TimeInterval { TimeInterval(rawValue * 60) }
 }
 
-struct DetailPanelSection: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let rows: [DetailPanelRow]
-    let graph: DetailPanelGraph?
+enum DetailPanelModel {
+    static let resources: [MetricKind] = [.cpu, .memory, .network, .disk]
+
+    @MainActor
+    static func reading(for kind: MetricKind, store: MetricStore, settings: AppSettingsStore) -> some Publisher<String, Never> {
+        let showsPercent = kind == .cpu || kind == .memory || kind == .disk
+        let readings = store.$snapshot.map { snapshot in
+            let metric = snapshot.values[kind]
+            let value = metric?.value
+            return (state: metric?.state ?? .temporarilyUnavailable, value: showsPercent ? value?.rounded() : value)
+        }
+        return readings.removeDuplicates(by: ==)
+            .combineLatest(temperatureUnit(for: kind, settings: settings))
+            .map { reading, unit in
+                guard reading.state == .available, let value = reading.value else {
+                    return reading.state == .temporarilyUnavailable ? "Waiting" : reading.state.displayText
+                }
+                return MetricFormatter.value(value, for: kind, temperatureUnit: unit)
+            }
+            .removeDuplicates()
+    }
+
+    @MainActor
+    static func sensorSummary(store: MetricStore) -> some Publisher<String, Never> {
+        store.$snapshot.removeDuplicates { previous, current in
+            previous.values.isEmpty == current.values.isEmpty && SensorDiagnostics.diagnosedKinds.allSatisfy {
+                previous.values[$0]?.state == current.values[$0]?.state
+            }
+        }
+        .map(SensorDiagnostics.summary)
+        .removeDuplicates()
+    }
+
+    @MainActor
+    static func historyRows(for kind: MetricKind, range: HistoryRange, store: MetricStore) -> some Publisher<[DetailPanelRow], Never> {
+        windowChanges(for: kind, seconds: range.seconds, store: store)
+            .map { rows(for: kind, snapshot: $0, history: store.history, range: range) }
+            .removeDuplicates()
+    }
+
+    @MainActor
+    static func sensorRow(for kind: MetricKind, store: MetricStore, settings: AppSettingsStore)
+        -> some Publisher<(row: SensorDiagnosticRow, lastAvailableAt: Date?), Never> {
+        let seconds = SensorDiagnostics.statsWindowSeconds
+        return windowChanges(for: kind, seconds: seconds, store: store)
+            .map { snapshot in
+                let stats = store.history.statistics(for: kind, windowSeconds: seconds, now: snapshot.sampledAt)
+                return (snapshot.values[kind]?.state ?? .temporarilyUnavailable, stats, snapshot.sampledAt)
+            }
+            .combineLatest(temperatureUnit(for: kind, settings: settings))
+            .map { reading, unit in
+                let (state, stats, now) = reading
+                let row = SensorDiagnostics.row(for: kind, state: state, stats: stats, now: now, temperatureUnit: unit)
+                return (row: row, lastAvailableAt: stats?.lastAvailableAt)
+            }
+            .removeDuplicates { $0.row == $1.row && $0.lastAvailableAt == $1.lastAvailableAt }
+    }
+
+    @MainActor
+    private static func temperatureUnit(for kind: MetricKind, settings: AppSettingsStore) -> AnyPublisher<TemperatureUnit, Never> {
+        if kind == .temperature {
+            return settings.$settings.map(\.temperatureUnit).removeDuplicates().eraseToAnyPublisher()
+        }
+        return Just(.celsius).eraseToAnyPublisher()
+    }
+
+    @MainActor
+    private static func windowChanges(for kind: MetricKind, seconds: TimeInterval, store: MetricStore) -> some Publisher<MetricSnapshot, Never> {
+        struct Window: Equatable {
+            let first: Date?
+            let last: Date?
+            let count: Int
+        }
+
+        let windows = store.$snapshot.map { snapshot -> (snapshot: MetricSnapshot, window: Window) in
+            let points = store.history.samples(for: kind, windowSeconds: seconds, now: snapshot.sampledAt)
+            // Retaining a slice here would copy its backing buffer on the sampler's next write.
+            return (snapshot, Window(first: points.first?.sampledAt, last: points.last?.sampledAt, count: points.count))
+        }
+        return windows.removeDuplicates { previous, current in
+            previous.window == current.window && previous.snapshot.values[kind] == current.snapshot.values[kind]
+        }
+        .map(\.snapshot)
+    }
+
+    static func rows(for kind: MetricKind, snapshot: MetricSnapshot, history: MetricHistory,
+                     range: HistoryRange = .oneMinute) -> [DetailPanelRow] {
+        let metric = snapshot.values[kind]
+        let now = snapshot.sampledAt
+
+        func component(_ key: String, format: (Double) -> String) -> String {
+            guard metric?.state == .available, let value = metric?.components[key] else { return "—" }
+            return format(value)
+        }
+
+        if kind == .network {
+            func rates(_ key: String, name: String, arrow: String) -> [DetailPanelRow] {
+                let stats = history.componentStatistics(for: kind, component: key, windowSeconds: range.seconds, now: now)
+                func format(_ value: Double) -> String { MetricFormatter.value(value, for: .network) }
+                return [
+                    DetailPanelRow(label: name, value: component(key, format: format)),
+                    DetailPanelRow(label: "Avg \(arrow)", value: stats.map { format($0.averageValue) } ?? "—"),
+                    DetailPanelRow(label: "Peak \(arrow)", value: stats.map { format($0.maximumValue) } ?? "—")
+                ]
+            }
+            let down = rates("download", name: "Download", arrow: "↓")
+            let up = rates("upload", name: "Upload", arrow: "↑")
+            return zip(down, up).flatMap { [$0.0, $0.1] }
+        }
+
+        var rows: [DetailPanelRow]
+        switch kind {
+        case .cpu:
+            rows = [
+                DetailPanelRow(label: "User", value: component("user", format: MetricFormatter.percent)),
+                DetailPanelRow(label: "System", value: component("system", format: MetricFormatter.percent)),
+                DetailPanelRow(label: "Idle", value: component("idle", format: MetricFormatter.percent)),
+                DetailPanelRow(label: "Uptime", value: component("uptimeSeconds", format: formatDuration)),
+                DetailPanelRow(label: "Load avg · 1 / 5 / 15m", value: loadAverages(metric))
+            ]
+        case .memory, .disk:
+            rows = [
+                DetailPanelRow(label: "Used", value: component("usedBytes", format: MetricFormatter.bytes)),
+                DetailPanelRow(label: "Available", value: component("availableBytes", format: MetricFormatter.bytes)),
+                DetailPanelRow(label: "Total", value: component("totalBytes", format: MetricFormatter.bytes))
+            ]
+        default:
+            return []
+        }
+        let stats = history.statistics(for: kind, windowSeconds: range.seconds, now: now)
+        rows.insert(contentsOf: [
+            DetailPanelRow(label: "Avg \(range.rawValue)m", value: stats.map { MetricFormatter.percent($0.averageValue) } ?? "—"),
+            DetailPanelRow(label: "Peak \(range.rawValue)m", value: stats.map { MetricFormatter.percent($0.maximumValue) } ?? "—")
+        ], at: 0)
+        return rows
+    }
+
+    private static func loadAverages(_ metric: MetricValue?) -> String {
+        guard metric?.state == .available,
+              let one = metric?.components["load1"], let five = metric?.components["load5"],
+              let fifteen = metric?.components["load15"] else { return "—" }
+        return String(format: "%.2f / %.2f / %.2f", one, five, fifteen)
+    }
+
+    private static func formatDuration(_ seconds: Double) -> String {
+        let minutes = max(0, Int(seconds / 60))
+        let hours = minutes / 60
+        if hours >= 24 { return "\(hours / 24)d \(hours % 24)h \(minutes % 60)m" }
+        if hours > 0 { return "\(hours)h \(minutes % 60)m" }
+        return "\(minutes)m"
+    }
 }
 
 struct DetailPanelRow: Identifiable, Equatable {
     let label: String
     let value: String
-    let detail: String?
-
     var id: String { label }
-
-    init(label: String, value: String, detail: String? = nil) {
-        self.label = label
-        self.value = value
-        self.detail = detail
-    }
-}
-
-enum DetailPanelGraph: Equatable {
-    case single(MetricKind)
-    case network
 }

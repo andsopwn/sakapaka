@@ -3,7 +3,7 @@ import Foundation
 struct SMCSensorProvider<Backend: SMCBackend>: MetricProvider {
     var providedKinds: [MetricKind] { [.temperature, .fan, .power] }
 
-    private let client: Backend
+    private var client: Backend
 
     init(client: Backend) {
         self.client = client

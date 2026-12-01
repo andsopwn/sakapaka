@@ -13,7 +13,7 @@ final class SensorDiagnosticsTests: XCTestCase {
 
         XCTAssertEqual(rows.map(\.kind), [.temperature, .fan, .power])
         XCTAssertEqual(rows.first?.status, "Access needed")
-        XCTAssertEqual(rows.first?.hint, "Grant sensor access or install from the signed app package.")
+        XCTAssertEqual(rows.first?.hint, "macOS denied access to this sensor.")
     }
 
     func testDiagnosticsSummarizeHealthySensors() {
@@ -23,7 +23,7 @@ final class SensorDiagnosticsTests: XCTestCase {
             .power: MetricValue(kind: .power, value: 12, unit: "W", state: .available, updatedAt: Date())
         ], sampledAt: Date())
 
-        XCTAssertEqual(SensorDiagnostics.summary(for: snapshot), "SMC sensors: all available")
+        XCTAssertEqual(SensorDiagnostics.summary(for: snapshot), "3 of 3 available")
     }
 
     func testDiagnosticsIncludeRecentAveragePeakAndLastSuccessFromHistory() throws {
@@ -42,6 +42,19 @@ final class SensorDiagnosticsTests: XCTestCase {
 
         XCTAssertEqual(temperature.valueSummary, "Now 82°C · Avg 77°C · Peak 82°C")
         XCTAssertEqual(temperature.lastSuccessSummary, "Last read just now")
+    }
+
+    func testUnavailableSensorShowsLastSuccessfulReadingInSelectedUnit() throws {
+        let date = Date(timeIntervalSince1970: 100)
+        var history = MetricHistory()
+        history.record(snapshot: temperatureSnapshot(20, sampledAt: date))
+        let stale = MetricSnapshot(values: [.temperature: .unavailable(.temperature, state: .notAuthorized)],
+                                   sampledAt: date.addingTimeInterval(4))
+        let row = try XCTUnwrap(SensorDiagnostics.rows(from: stale, history: history, now: stale.sampledAt,
+                                                       temperatureUnit: .fahrenheit).first)
+        XCTAssertEqual(row.status, "Access needed")
+        XCTAssertEqual(row.valueSummary, "Last 68°F · Avg 68°F · Peak 68°F")
+        XCTAssertEqual(row.lastSuccessSummary, "Last read 4s ago")
     }
 
     private func temperatureSnapshot(_ value: Double, sampledAt: Date) -> MetricSnapshot {

@@ -21,6 +21,7 @@ final class AppSettingsStore: ObservableObject {
 
     func update(_ settings: AppSettings) {
         let normalizedSettings = settings.normalized()
+        guard self.settings != normalizedSettings else { return }
         self.settings = normalizedSettings
         save(normalizedSettings)
     }

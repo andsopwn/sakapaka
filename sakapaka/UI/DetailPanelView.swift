@@ -1,552 +1,386 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct DetailPanelView: View {
-    @ObservedObject var metricStore: MetricStore
-    @ObservedObject var settingsStore: AppSettingsStore
-    let toggleFloatingPet: () -> Void
+    let metricStore: MetricStore
+    let settingsStore: AppSettingsStore
+    let closePopover: () -> Void
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage("sakapaka.detailMetric") private var selection = MetricKind.cpu
+    @AppStorage("sakapaka.detailHistoryMinutes") private var historyRange = HistoryRange.oneMinute
+    @State private var sensorsExpanded = false
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 0) {
             header
-
             Divider()
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    ForEach(detailModel.sections) { section in
-                        DetailPanelSectionView(
-                            section: section,
-                            history: metricStore.history,
-                            now: detailNow
-                        )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    LazyVGrid(columns: columns, spacing: 8) {
+                        ForEach(DetailPanelModel.resources, id: \.self) { kind in
+                            LivePanelValue(DetailPanelModel.reading(for: kind, store: metricStore, settings: settingsStore)) { value in
+                                resourceButton(kind, value: value)
+                            }
+                        }
                     }
+                    historyCard
+                    if selection == .cpu || selection == .memory {
+                        TopProcessesView(kind: selection)
+                            .id(selection)
+                    }
+                    sensorCard
                 }
-                .padding(.vertical, 2)
+                .padding(16)
             }
         }
-        .padding(12)
-        .frame(width: 370, height: 620)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("sakapaka")
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-
-                Text(SensorDiagnostics.summary(for: metricStore.snapshot))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        HStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("sakapaka").font(.title3.weight(.semibold))
+                LivePanelValue(metricStore.$snapshot.map(\.sampledAt)
+                    .removeDuplicates { previous, current in
+                        let empty = MetricSnapshot.empty.sampledAt
+                        if previous == empty || current == empty { return previous == current }
+                        return floor(previous.timeIntervalSince1970) == floor(current.timeIntervalSince1970)
+                    }
+                    .combineLatest(settingsStore.$settings.map(\.samplingIntervalSeconds).removeDuplicates())) { sampledAt, interval in
+                    if sampledAt == MetricSnapshot.empty.sampledAt {
+                        Text("Waiting for first sample").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Updated \(sampledAt.formatted(date: .omitted, time: .standard)) · \(interval.formatted())s")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-
-            Spacer(minLength: 8)
-
-            SettingsLink {
-                Image(systemName: "gearshape")
-                    .imageScale(.medium)
-                    .frame(width: 24, height: 24)
+            Spacer()
+            Button {
+                openSettings()
+                closePopover()
+            } label: {
+                Image(systemName: "gearshape").frame(width: 26, height: 26)
             }
             .buttonStyle(.borderless)
+            .keyboardShortcut(",")
+            .accessibilityLabel("Settings")
             .help("Open settings")
 
-            Button(action: toggleFloatingPet) {
-                Image(systemName: "figure.walk")
-                    .imageScale(.medium)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.borderless)
-            .help(settingsStore.settings.floatingPetEnabled ? "Hide floating pet" : "Show floating pet")
-
-            Button {
-                NSApplication.shared.terminate(nil)
+            Menu {
+                Button("Quit sakapaka") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q")
             } label: {
-                Image(systemName: "power")
-                    .imageScale(.medium)
-                    .frame(width: 24, height: 24)
+                Image(systemName: "ellipsis.circle").frame(width: 26, height: 26)
             }
-            .buttonStyle(.borderless)
-            .help("Quit sakapaka")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More actions")
+            .help("More actions")
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
-    private var detailModel: DetailPanelModel {
-        DetailPanelModel(
-            snapshot: metricStore.snapshot,
-            history: metricStore.history,
-            samplingIntervalSeconds: settingsStore.settings.samplingIntervalSeconds,
-            now: detailNow
-        )
+    private func resourceButton(_ kind: MetricKind, value: String) -> some View {
+        let selected = kind == selection
+        return Button {
+            selection = kind
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: kind.symbol).foregroundStyle(kind.tint)
+                    Text(kind.displayName).foregroundStyle(.secondary)
+                    Spacer()
+                    if selected {
+                        Image(systemName: "checkmark").foregroundStyle(kind.tint)
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                Text(value)
+                    .font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(selected ? kind.tint.opacity(0.12) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? kind.tint : .secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(kind.displayName)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help("Show \(kind.displayName) history")
     }
 
-    private var detailNow: Date {
-        metricStore.snapshot.sampledAt == MetricSnapshot.empty.sampledAt
-            ? Date()
-            : metricStore.snapshot.sampledAt
+    private var historyCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(selection.displayName) history").font(.headline)
+                Spacer()
+                Picker("History range", selection: $historyRange) {
+                    ForEach(HistoryRange.allCases, id: \.self) { range in
+                        Text("\(range.rawValue) min").tag(range)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .fixedSize()
+            }
+            if selection == .network {
+                HStack(spacing: 12) {
+                    Label("Download", systemImage: "arrow.down").foregroundStyle(.blue)
+                    Label("Upload", systemImage: "arrow.up").foregroundStyle(.orange)
+                }
+                .font(.caption.weight(.medium))
+            }
+            MetricGraph(kind: selection, range: historyRange, metricStore: metricStore)
+                .frame(height: 58)
+                .accessibilityHidden(true)
+            HStack {
+                Text("\(historyRange.rawValue) min ago")
+                Spacer()
+                Text("Now")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+
+            LivePanelValue(DetailPanelModel.historyRows(for: selection, range: historyRange, store: metricStore)) { rows in
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                    ForEach(0..<((rows.count + 1) / 2), id: \.self) { pair in
+                        let index = pair * 2
+                        GridRow {
+                            valueRow(rows[index])
+                                .gridCellColumns(index + 1 == rows.count ? 2 : 1)
+                            if index + 1 < rows.count { valueRow(rows[index + 1]) }
+                        }
+                    }
+                }
+            }
+            .id(selection)
+            .id(historyRange)
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.16)) }
+    }
+
+    private func valueRow(_ row: DetailPanelRow) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(row.label).foregroundStyle(.secondary)
+            Spacer(minLength: 2)
+            Text(row.value).monospacedDigit().multilineTextAlignment(.trailing)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var sensorCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                sensorsExpanded.toggle()
+            } label: {
+                HStack {
+                    Text("Hardware sensors").font(.headline)
+                    Spacer()
+                    LivePanelValue(DetailPanelModel.sensorSummary(store: metricStore)) { summary in
+                        Text(summary).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: sensorsExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.bold()).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(sensorsExpanded ? "Expanded" : "Collapsed")
+            .help("Show or hide sensor diagnostics")
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(SensorDiagnostics.diagnosedKinds, id: \.self) { kind in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(kind.displayName).font(.caption).foregroundStyle(.secondary)
+                        LivePanelValue(DetailPanelModel.reading(for: kind, store: metricStore, settings: settingsStore)) { value in
+                            Text(value).font(.callout.weight(.semibold).monospacedDigit())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if sensorsExpanded {
+                Divider()
+                Text("Last 15 minutes").font(.caption).foregroundStyle(.secondary)
+                ForEach(SensorDiagnostics.diagnosedKinds, id: \.self) { kind in
+                    LivePanelValue(DetailPanelModel.sensorRow(for: kind, store: metricStore, settings: settingsStore)) { row, lastAvailableAt in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(row.kind.displayName) · \(row.status)").font(.callout.weight(.medium))
+                            if let summary = row.valueSummary { Text(summary).monospacedDigit() }
+                            if let lastAvailableAt {
+                                SensorReadAge(lastAvailableAt: lastAvailableAt, metricStore: metricStore)
+                            } else {
+                                Text(row.hint).foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.caption)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.16)) }
     }
 }
 
-private struct DetailPanelSectionView: View {
-    let section: DetailPanelSection
-    let history: MetricHistory
-    let now: Date
+private struct LivePanelValue<Value, Content: View>: View {
+    @StateObject private var observation: PanelObservation<Value>
+    private let content: (Value) -> Content
 
-    private let compactColumns = [
-        GridItem(.flexible(minimum: 132), spacing: 8),
-        GridItem(.flexible(minimum: 132), spacing: 8)
-    ]
+    init(_ updates: @autoclosure @escaping () -> some Publisher<Value, Never>, @ViewBuilder content: @escaping (Value) -> Content) {
+        _observation = StateObject(wrappedValue: PanelObservation(updates()))
+        self.content = content
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(section.title)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.tint)
-                    .lineLimit(1)
+        if let value = observation.value { content(value) }
+    }
+}
 
-                Spacer()
+@MainActor
+private final class PanelObservation<Value>: ObservableObject {
+    @Published private(set) var value: Value?
 
-                if section.graph != nil {
-                    Text("1m")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
+    init(_ updates: some Publisher<Value, Never>) {
+        updates.map(Optional.some).assign(to: &$value)
+    }
+}
 
-            if let graph = section.graph {
-                DetailMetricGraphView(graph: graph, history: history, now: now)
-                    .frame(height: section.id == "network" ? 74 : 56)
-            }
+private struct SensorReadAge: View {
+    let lastAvailableAt: Date
+    @ObservedObject var metricStore: MetricStore
 
-            if usesFullWidthRows {
-                VStack(spacing: 4) {
-                    ForEach(section.rows) { row in
-                        DetailPanelValueRow(row: row, mode: .full)
-                    }
-                }
-            } else {
-                LazyVGrid(columns: compactColumns, alignment: .leading, spacing: 5) {
-                    ForEach(section.rows) { row in
-                        DetailPanelValueRow(row: row, mode: .compact)
-                    }
-                }
-            }
+    var body: some View {
+        Text(SensorDiagnostics.lastSuccessSummary(lastAvailableAt: lastAvailableAt, now: metricStore.snapshot.sampledAt))
+            .foregroundStyle(.secondary)
+    }
+}
+
+private struct MetricGraph: View {
+    private struct Point {
+        let age: Double
+        let available: Bool
+        let primary: Double?
+        let upload: Double?
+    }
+
+    let kind: MetricKind
+    let range: HistoryRange
+    @ObservedObject var metricStore: MetricStore
+
+    var body: some View {
+        let now = metricStore.snapshot.sampledAt
+        let isNetwork = kind == .network
+        let tint = kind.tint
+        let samples = metricStore.history.samples(for: kind, windowSeconds: range.seconds, now: now).map { sample in
+            Point(age: now.timeIntervalSince(sample.sampledAt) / range.seconds, available: sample.state == .available,
+                  primary: isNetwork ? sample.components["download"] : sample.value,
+                  upload: isNetwork ? sample.components["upload"] : nil)
         }
-        .padding(9)
-        .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+        return Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
+            let baseline = isNetwork ? rect.midY : rect.maxY
+            var grid = Path()
+            for y in [rect.minY, rect.midY, rect.maxY] {
+                grid.move(to: CGPoint(x: rect.minX, y: y))
+                grid.addLine(to: CGPoint(x: rect.maxX, y: y))
+            }
+            context.stroke(grid, with: .color(.secondary.opacity(0.24)), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+
+            func series(color: Color, scale: CGFloat, value: (Point) -> Double?) {
+                var line = Path()
+                var first: CGPoint?
+                var last: CGPoint?
+                func finish() {
+                    guard let start = first, let end = last else { return }
+                    var area = line
+                    area.addLine(to: CGPoint(x: end.x, y: baseline))
+                    area.addLine(to: CGPoint(x: start.x, y: baseline))
+                    area.closeSubpath()
+                    context.fill(area, with: .color(color.opacity(0.13)))
+                    context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                    context.fill(Path(ellipseIn: CGRect(x: end.x - 2, y: end.y - 2, width: 4, height: 4)), with: .color(color))
+                    line = Path()
+                    first = nil
+                    last = nil
+                }
+                for sample in samples {
+                    guard sample.available, let reading = value(sample) else {
+                        finish()
+                        continue
+                    }
+                    let point = CGPoint(x: rect.maxX - rect.width * sample.age, y: baseline + CGFloat(reading) * scale)
+                    if first == nil {
+                        first = point
+                        line.move(to: point)
+                    } else {
+                        line.addLine(to: point)
+                    }
+                    last = point
+                }
+                finish()
+            }
+
+            if isNetwork {
+                let peak = samples.reduce(1.0) { max($0, $1.primary ?? 0, $1.upload ?? 0) }
+                let scale = rect.height / (2 * peak)
+                series(color: .blue, scale: scale, value: \.primary)
+                series(color: .orange, scale: -scale, value: \.upload)
+            } else {
+                series(color: tint, scale: -rect.height / 100, value: \.primary)
+            }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        }
-    }
-
-    private var usesFullWidthRows: Bool {
-        section.id == "sensors" || section.id == "status"
-    }
-}
-
-private struct DetailPanelValueRow: View {
-    enum Mode {
-        case compact
-        case full
-    }
-
-    let row: DetailPanelRow
-    let mode: Mode
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(row.label)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-            Spacer(minLength: 4)
-
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(row.value)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .lineLimit(mode == .full ? 2 : 1)
-                    .minimumScaleFactor(0.72)
-                    .multilineTextAlignment(.trailing)
-
-                if let detail = row.detail {
-                    Text(detail)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(mode == .full ? 2 : 1)
-                        .minimumScaleFactor(0.75)
-                        .multilineTextAlignment(.trailing)
-                }
+            if !samples.contains(where: \.available) {
+                Text("Waiting for samples").font(.caption).foregroundStyle(.secondary)
             }
-            .layoutPriority(1)
-        }
-        .frame(minHeight: row.detail == nil ? 17 : 28)
-    }
-}
-
-private struct DetailMetricGraphView: View {
-    let graph: DetailPanelGraph
-    let history: MetricHistory
-    let now: Date
-
-    var body: some View {
-        switch graph {
-        case .single(let kind):
-            SingleMetricGraphView(
-                samples: samples(for: kind),
-                color: color(for: kind)
-            )
-        case .network:
-            NetworkMetricGraphView(samples: networkSamples)
-        }
-    }
-
-    private func samples(for kind: MetricKind) -> [Double] {
-        history.samples(for: kind, windowSeconds: 60, now: now).compactMap { point in
-            guard point.state == .available else { return nil }
-            return point.value
-        }
-    }
-
-    private var networkSamples: [NetworkDetailSample] {
-        history.samples(for: .network, windowSeconds: 60, now: now).compactMap { point in
-            guard point.state == .available,
-                  let download = point.components["download"],
-                  let upload = point.components["upload"] else {
-                return nil
-            }
-            return NetworkDetailSample(download: download, upload: upload)
-        }
-    }
-
-    private func color(for kind: MetricKind) -> Color {
-        switch kind {
-        case .cpu:
-            return .cyan
-        case .memory:
-            return .mint
-        case .disk:
-            return .green
-        case .network:
-            return .blue
-        case .temperature:
-            return .orange
-        case .fan:
-            return .teal
-        case .power:
-            return .yellow
         }
     }
 }
 
-private struct SingleMetricGraphView: View {
-    let samples: [Double]
-    let color: Color
-
-    var body: some View {
-        GeometryReader { proxy in
-            let rect = CGRect(origin: .zero, size: proxy.size)
-            let plotRect = rect.insetBy(dx: 6, dy: 6)
-            let maximum = max(100, samples.max() ?? 0)
-
-            ZStack {
-                DetailGraphBackground()
-
-                if samples.count >= 2 {
-                    Path { path in
-                        appendLinePath(
-                            to: &path,
-                            values: samples,
-                            in: plotRect,
-                            maximum: maximum
-                        )
-                    }
-                    .stroke(color, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
-
-                    Path { path in
-                        appendAreaPath(
-                            to: &path,
-                            values: samples,
-                            in: plotRect,
-                            maximum: maximum
-                        )
-                    }
-                    .fill(color.opacity(0.16))
-                } else {
-                    Text("Collecting")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-            }
+private extension MetricKind {
+    var symbol: String {
+        switch self {
+        case .cpu: return "cpu"
+        case .memory: return "memorychip"
+        case .network: return "network"
+        case .disk: return "internaldrive"
+        case .temperature: return "thermometer.medium"
+        case .fan: return "fan"
+        case .power: return "bolt"
         }
     }
 
-    private func appendLinePath(
-        to path: inout Path,
-        values: [Double],
-        in rect: CGRect,
-        maximum: Double
-    ) {
-        for (index, value) in values.enumerated() {
-            let point = graphPoint(index: index, value: value, count: values.count, rect: rect, maximum: maximum)
-            if index == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
-            }
+    var tint: Color {
+        switch self {
+        case .cpu, .network: return .blue
+        case .memory: return .purple
+        case .disk, .fan: return .teal
+        case .temperature, .power: return .orange
         }
     }
-
-    private func appendAreaPath(
-        to path: inout Path,
-        values: [Double],
-        in rect: CGRect,
-        maximum: Double
-    ) {
-        guard !values.isEmpty else { return }
-
-        let first = graphPoint(index: 0, value: values[0], count: values.count, rect: rect, maximum: maximum)
-        path.move(to: CGPoint(x: first.x, y: rect.maxY))
-        path.addLine(to: first)
-
-        for index in values.indices.dropFirst() {
-            path.addLine(
-                to: graphPoint(
-                    index: index,
-                    value: values[index],
-                    count: values.count,
-                    rect: rect,
-                    maximum: maximum
-                )
-            )
-        }
-
-        let last = graphPoint(
-            index: values.count - 1,
-            value: values[values.count - 1],
-            count: values.count,
-            rect: rect,
-            maximum: maximum
-        )
-        path.addLine(to: CGPoint(x: last.x, y: rect.maxY))
-        path.closeSubpath()
-    }
-
-    private func graphPoint(
-        index: Int,
-        value: Double,
-        count: Int,
-        rect: CGRect,
-        maximum: Double
-    ) -> CGPoint {
-        let xRatio = count <= 1 ? 0 : CGFloat(index) / CGFloat(count - 1)
-        let yRatio = CGFloat(min(max(value / maximum, 0), 1))
-        return CGPoint(
-            x: rect.minX + rect.width * xRatio,
-            y: rect.maxY - rect.height * yRatio
-        )
-    }
-}
-
-private struct NetworkMetricGraphView: View {
-    let samples: [NetworkDetailSample]
-
-    var body: some View {
-        GeometryReader { proxy in
-            let rect = CGRect(origin: .zero, size: proxy.size)
-            let plotRect = rect.insetBy(dx: 6, dy: 7)
-            let baseline = plotRect.midY
-            let maximum = max(
-                1,
-                samples.map(\.download).max() ?? 0,
-                samples.map(\.upload).max() ?? 0
-            )
-
-            ZStack {
-                DetailGraphBackground()
-
-                Path { path in
-                    path.move(to: CGPoint(x: plotRect.minX, y: baseline))
-                    path.addLine(to: CGPoint(x: plotRect.maxX, y: baseline))
-                }
-                .stroke(Color.primary.opacity(0.22), lineWidth: 1)
-
-                if samples.count >= 2 {
-                    networkAreaPath(
-                        values: samples.map(\.upload),
-                        rect: plotRect,
-                        maximum: maximum,
-                        baseline: baseline,
-                        direction: .up
-                    )
-                    .fill(Color.red.opacity(0.18))
-
-                    networkAreaPath(
-                        values: samples.map(\.download),
-                        rect: plotRect,
-                        maximum: maximum,
-                        baseline: baseline,
-                        direction: .down
-                    )
-                    .fill(Color.blue.opacity(0.18))
-
-                    networkLinePath(
-                        values: samples.map(\.upload),
-                        rect: plotRect,
-                        maximum: maximum,
-                        baseline: baseline,
-                        direction: .up
-                    )
-                    .stroke(Color.red, style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
-
-                    networkLinePath(
-                        values: samples.map(\.download),
-                        rect: plotRect,
-                        maximum: maximum,
-                        baseline: baseline,
-                        direction: .down
-                    )
-                    .stroke(Color.blue, style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
-                } else {
-                    Text("Collecting")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private enum Direction {
-        case up
-        case down
-    }
-
-    private func networkLinePath(
-        values: [Double],
-        rect: CGRect,
-        maximum: Double,
-        baseline: CGFloat,
-        direction: Direction
-    ) -> Path {
-        Path { path in
-            for (index, value) in values.enumerated() {
-                let point = networkPoint(
-                    index: index,
-                    value: value,
-                    count: values.count,
-                    rect: rect,
-                    maximum: maximum,
-                    baseline: baseline,
-                    direction: direction
-                )
-                if index == 0 {
-                    path.move(to: point)
-                } else {
-                    path.addLine(to: point)
-                }
-            }
-        }
-    }
-
-    private func networkAreaPath(
-        values: [Double],
-        rect: CGRect,
-        maximum: Double,
-        baseline: CGFloat,
-        direction: Direction
-    ) -> Path {
-        Path { path in
-            guard !values.isEmpty else { return }
-
-            let first = networkPoint(
-                index: 0,
-                value: values[0],
-                count: values.count,
-                rect: rect,
-                maximum: maximum,
-                baseline: baseline,
-                direction: direction
-            )
-            path.move(to: CGPoint(x: first.x, y: baseline))
-            path.addLine(to: first)
-
-            for index in values.indices.dropFirst() {
-                path.addLine(
-                    to: networkPoint(
-                        index: index,
-                        value: values[index],
-                        count: values.count,
-                        rect: rect,
-                        maximum: maximum,
-                        baseline: baseline,
-                        direction: direction
-                    )
-                )
-            }
-
-            let last = networkPoint(
-                index: values.count - 1,
-                value: values[values.count - 1],
-                count: values.count,
-                rect: rect,
-                maximum: maximum,
-                baseline: baseline,
-                direction: direction
-            )
-            path.addLine(to: CGPoint(x: last.x, y: baseline))
-            path.closeSubpath()
-        }
-    }
-
-    private func networkPoint(
-        index: Int,
-        value: Double,
-        count: Int,
-        rect: CGRect,
-        maximum: Double,
-        baseline: CGFloat,
-        direction: Direction
-    ) -> CGPoint {
-        let xRatio = count <= 1 ? 0 : CGFloat(index) / CGFloat(count - 1)
-        let yRatio = CGFloat(min(max(value / maximum, 0), 1))
-        let halfHeight = rect.height / 2
-        let yOffset = halfHeight * yRatio
-        let y = direction == .up ? baseline - yOffset : baseline + yOffset
-
-        return CGPoint(
-            x: rect.minX + rect.width * xRatio,
-            y: y
-        )
-    }
-}
-
-private struct DetailGraphBackground: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color(nsColor: .textBackgroundColor).opacity(0.45))
-            .overlay {
-                VStack(spacing: 0) {
-                    Divider().opacity(0.35)
-                    Spacer()
-                    Divider().opacity(0.25)
-                    Spacer()
-                    Divider().opacity(0.35)
-                }
-                .padding(.vertical, 6)
-            }
-    }
-}
-
-private struct NetworkDetailSample: Equatable {
-    let download: Double
-    let upload: Double
 }

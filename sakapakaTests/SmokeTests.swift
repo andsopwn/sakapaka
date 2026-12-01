@@ -2,7 +2,8 @@ import XCTest
 @testable import sakapaka
 
 final class SmokeTests: XCTestCase {
-    func testAppSettingsDefaultSamplingIntervalIsHalfSecond() {
-        XCTAssertEqual(AppSettings.default.samplingIntervalSeconds, 0.5)
+    func testAppBundleContainsCompiledIconAndOmitsCharacterPack() {
+        XCTAssertNotNil(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
+        XCTAssertNil(Bundle.main.url(forResource: "Characters", withExtension: nil, subdirectory: "Resources"))
     }
 }

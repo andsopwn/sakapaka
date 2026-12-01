@@ -68,6 +68,71 @@ final class SMCSensorTests: XCTestCase {
         XCTAssertEqual(SMCTransactionValidator.validatedOutput(unknown, outputSize: SMCParameterCodec.parameterSize).failure, .unknownFailure)
     }
 
+    func testClientReusesSuccessfulKeysAndReadsFreshValues() {
+        var client = SMCClient()
+        let cold = sample(&client, ["TC0E": .success(55), "F1Ac": .success(0), "PCPC": .success(12)])
+        XCTAssertEqual(cold.keys, ["TC0P", "TC0E", "F0Ac", "F1Ac", "PSTR", "PC0C", "PCPC"])
+        XCTAssertEqual(cold.result, .success(SMCSensorReadout(temperatureCelsius: 55, fanRPM: 0, powerWatts: 12)))
+
+        let warm = sample(&client, ["TC0E": .success(61), "F1Ac": .success(2100), "PCPC": .success(15)])
+        XCTAssertEqual(warm.keys, ["TC0E", "F1Ac", "PCPC"])
+        XCTAssertEqual(warm.result, .success(SMCSensorReadout(temperatureCelsius: 61, fanRPM: 2100, powerWatts: 15)))
+
+        var otherClient = SMCClient()
+        let other = sample(&otherClient, ["TC0P": .success(45), "F0Ac": .success(0), "PSTR": .success(8)])
+        XCTAssertEqual(other.keys, ["TC0P", "F0Ac", "PSTR"])
+    }
+
+    func testClientFallsBackOnOutOfRangeMissingAndFailedReads() {
+        var client = SMCClient()
+        _ = sample(&client, ["TC0E": .success(51), "F0Ac": .success(0), "PC0C": .success(20)])
+
+        let fallback = sample(&client, [
+            "TC0E": .success(131), "TC0F": .success(-40),
+            "F1Ac": .success(20_000),
+            "PC0C": .failure(.temporarilyUnavailable), "PCPC": .success(0.01)
+        ])
+        XCTAssertEqual(fallback.keys, ["TC0E", "TC0P", "TC0F", "F0Ac", "F1Ac", "PC0C", "PSTR", "PCPC"])
+        XCTAssertEqual(fallback.result, .success(SMCSensorReadout(temperatureCelsius: -40, fanRPM: 20_000, powerWatts: 0.01)))
+
+        let warm = sample(&client, ["TC0F": .success(130), "F1Ac": .success(0), "PCPC": .success(500)])
+        XCTAssertEqual(warm.keys, ["TC0F", "F1Ac", "PCPC"])
+        XCTAssertEqual(warm.result, .success(SMCSensorReadout(temperatureCelsius: 130, fanRPM: 0, powerWatts: 500)))
+    }
+
+    func testClientPropagatesPermissionDenialOnPreferredKeyAndFallback() {
+        var client = SMCClient()
+        _ = sample(&client, ["TC0E": .success(50), "F0Ac": .success(0), "PSTR": .success(12)])
+
+        let denied = sample(&client, [
+            "TC0E": .failure(.notAuthorized), "TC0P": .success(55),
+            "F0Ac": .success(0), "PSTR": .success(12)
+        ])
+        XCTAssertEqual(denied.result, .failure(.notAuthorized))
+        XCTAssertEqual(denied.keys, ["TC0E", "F0Ac", "PSTR"])
+
+        let deniedOnFallback = sample(&client, [
+            "TC0P": .failure(.notAuthorized), "TC0F": .success(55),
+            "F0Ac": .success(0), "PSTR": .success(12)
+        ])
+        XCTAssertEqual(deniedOnFallback.result, .failure(.notAuthorized))
+        XCTAssertEqual(deniedOnFallback.keys, ["TC0E", "TC0P", "F0Ac", "PSTR"])
+    }
+
+    func testClientPreservesCatalogFailureOrderAndRetriesMissingSensors() {
+        var client = SMCClient()
+        _ = sample(&client, ["TC0E": .success(51)])
+        let failed = sample(&client, ["TC0E": .failure(.unknownFailure), "TC0P": .failure(.temporarilyUnavailable)])
+        XCTAssertEqual(failed.result, .failure(.unknownFailure))
+
+        let keys = SMCSensorKeyCatalog.temperatureKeys + SMCSensorKeyCatalog.fanRPMKeys + SMCSensorKeyCatalog.powerKeys
+        XCTAssertEqual(failed.keys.count, keys.count)
+        XCTAssertEqual(Set(failed.keys), Set(keys))
+
+        let recovered = sample(&client, ["TC0P": .success(46), "F0Ac": .success(0), "PSTR": .success(9)])
+        XCTAssertEqual(recovered.result, .success(SMCSensorReadout(temperatureCelsius: 46, fanRPM: 0, powerWatts: 9)))
+    }
+
     func testProviderMapsUnavailableClientToUnsupportedHardware() {
         var provider = SMCSensorProvider(client: MockSMCBackend(result: .failure(.unsupportedHardware)))
         let values = provider.sample()
@@ -130,6 +195,18 @@ final class SMCSensorTests: XCTestCase {
         XCTAssertTrue(SMCSensorKeyCatalog.powerKeys.starts(with: ["PSTR", "PC0C", "PCPC"]))
         XCTAssertTrue(SMCSensorKeyCatalog.powerKeys.contains("PHPC"))
         XCTAssertTrue(SMCSensorKeyCatalog.powerKeys.contains("PDTR"))
+    }
+
+    private func sample(
+        _ client: inout SMCClient,
+        _ replies: [String: Result<Double?, SMCReadError>]
+    ) -> (result: Result<SMCSensorReadout, SMCReadError>, keys: [String]) {
+        var keys: [String] = []
+        let result = client.readSensors { key in
+            keys.append(key)
+            return replies[key] ?? .success(nil)
+        }
+        return (result, keys)
     }
 
     private func nativeBytes(of value: UInt32) -> [UInt8] {

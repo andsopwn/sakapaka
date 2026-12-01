@@ -18,55 +18,43 @@ struct MetricHistory: Equatable, Sendable {
     static let defaultRetentionSeconds: TimeInterval = 900
 
     let retentionSeconds: TimeInterval
-    private var storage: [MetricKind: [MetricHistoryPoint]]
+    private var storage: [MetricKind: ArraySlice<MetricHistoryPoint>] = [:]
 
     init(retentionSeconds: TimeInterval = Self.defaultRetentionSeconds) {
         self.retentionSeconds = retentionSeconds
-        storage = [:]
     }
 
     mutating func record(snapshot: MetricSnapshot) {
-        for (kind, metric) in snapshot.values {
-            let sampledAt = metric.state == .available ? metric.updatedAt : snapshot.sampledAt
-            let point = MetricHistoryPoint(
-                value: metric.value,
-                state: metric.state,
-                sampledAt: sampledAt,
-                components: metric.components
-            )
-            storage[kind, default: []].append(point)
+        let earliest = snapshot.sampledAt.addingTimeInterval(-retentionSeconds)
+        for kind in MetricKind.allCases {
+            if let metric = snapshot.values[kind] {
+                let sampledAt = min(metric.updatedAt, snapshot.sampledAt)
+                if sampledAt >= earliest {
+                    storage[kind, default: []].record(MetricHistoryPoint(
+                        value: metric.value, state: metric.state, sampledAt: sampledAt, components: metric.components
+                    ))
+                }
+            }
+            storage[kind]?.trim(before: earliest)
         }
-        trim(now: snapshot.sampledAt)
     }
 
-    func samples(for kind: MetricKind) -> [MetricHistoryPoint] {
+    func samples(for kind: MetricKind) -> ArraySlice<MetricHistoryPoint> {
         storage[kind] ?? []
     }
 
-    func samples(for kind: MetricKind, windowSeconds: TimeInterval, now: Date) -> [MetricHistoryPoint] {
-        let earliest = now.addingTimeInterval(-windowSeconds)
-        return samples(for: kind).filter { $0.sampledAt >= earliest }
+    func samples(for kind: MetricKind, windowSeconds: TimeInterval, now: Date) -> ArraySlice<MetricHistoryPoint> {
+        let points = samples(for: kind)
+        let start = points.lowerBound(now.addingTimeInterval(-windowSeconds))
+        let window = points[start...]
+        if let last = window.last, last.sampledAt > now {
+            return window.prefix { $0.sampledAt <= now }
+        }
+        return window
     }
 
     func statistics(for kind: MetricKind, windowSeconds: TimeInterval, now: Date) -> MetricHistoryStats? {
-        let availableSamples = samples(for: kind, windowSeconds: windowSeconds, now: now)
-            .filter { $0.state == .available && $0.value != nil }
-        guard let latestSample = availableSamples.last,
-              let latestValue = latestSample.value else {
-            return nil
-        }
-
-        let values = availableSamples.compactMap(\.value)
-        let total = values.reduce(0, +)
-        let average = total / Double(values.count)
-        let maximum = values.max() ?? latestValue
-
-        return MetricHistoryStats(
-            latestValue: latestValue,
-            averageValue: average,
-            maximumValue: maximum,
-            lastAvailableAt: latestSample.sampledAt
-        )
+        statistics(in: samples(for: kind, windowSeconds: windowSeconds, now: now), value: \.value)
     }
 
     func componentStatistics(
@@ -75,30 +63,65 @@ struct MetricHistory: Equatable, Sendable {
         windowSeconds: TimeInterval,
         now: Date
     ) -> MetricHistoryStats? {
-        let availableSamples = samples(for: kind, windowSeconds: windowSeconds, now: now)
-            .filter { $0.state == .available && $0.components[component] != nil }
-        guard let latestSample = availableSamples.last,
-              let latestValue = latestSample.components[component] else {
-            return nil
-        }
-
-        let values = availableSamples.compactMap { $0.components[component] }
-        let total = values.reduce(0, +)
-        let average = total / Double(values.count)
-        let maximum = values.max() ?? latestValue
-
-        return MetricHistoryStats(
-            latestValue: latestValue,
-            averageValue: average,
-            maximumValue: maximum,
-            lastAvailableAt: latestSample.sampledAt
-        )
+        statistics(in: samples(for: kind, windowSeconds: windowSeconds, now: now)) { $0.components[component] }
     }
 
-    private mutating func trim(now: Date) {
-        let earliest = now.addingTimeInterval(-retentionSeconds)
-        for kind in MetricKind.allCases {
-            storage[kind] = storage[kind]?.filter { $0.sampledAt >= earliest }
+    private func statistics(
+        in points: ArraySlice<MetricHistoryPoint>,
+        value: (MetricHistoryPoint) -> Double?
+    ) -> MetricHistoryStats? {
+        var latest: (Double, Date)?
+        var peak = -Double.infinity
+        var total = 0.0
+        var count = 0
+        for point in points where point.state == .available {
+            guard let reading = value(point) else { continue }
+            latest = (reading, point.sampledAt)
+            peak = max(peak, reading)
+            total += reading
+            count += 1
+        }
+        guard let (reading, date) = latest else { return nil }
+        return MetricHistoryStats(latestValue: reading, averageValue: total / Double(count),
+                                  maximumValue: peak, lastAvailableAt: date)
+    }
+}
+
+private extension ArraySlice where Element == MetricHistoryPoint {
+    func lowerBound(_ date: Date) -> Index {
+        var low = startIndex
+        var high = endIndex
+        while low < high {
+            let middle = low + (high - low) / 2
+            if self[middle].sampledAt < date {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low
+    }
+
+    mutating func record(_ point: Element) {
+        if let last, point.sampledAt <= last.sampledAt {
+            if point == last { return }
+            let index = lowerBound(point.sampledAt)
+            if self[index].sampledAt == point.sampledAt {
+                self[index] = point
+            } else {
+                insert(point, at: index)
+            }
+        } else {
+            append(point)
+        }
+    }
+
+    mutating func trim(before date: Date) {
+        guard let first, first.sampledAt < date else { return }
+        removeFirst(lowerBound(date) - startIndex)
+        // A slice retains its backing buffer until we periodically compact the live points.
+        if startIndex >= Swift.max(128, count) {
+            self = ArraySlice(Array(self))
         }
     }
 }
@@ -107,53 +130,16 @@ enum MenuBarAutoPresetPolicy {
     static let recentWindowSeconds: TimeInterval = 60
 
     static func visibleMetrics(snapshot: MetricSnapshot, history: MetricHistory, now: Date = Date()) -> [MetricKind] {
-        if isThermalFocus(snapshot: snapshot, history: history, now: now) {
+        func reached(_ threshold: Double, for kind: MetricKind) -> Bool {
+            if let metric = snapshot.values[kind], metric.state == .available,
+               let value = metric.value, value >= threshold { return true }
+            return history.samples(for: kind, windowSeconds: recentWindowSeconds, now: now).reversed().contains {
+                $0.state == .available && ($0.value ?? -.infinity) >= threshold
+            }
+        }
+        if reached(80, for: .temperature) || reached(3_000, for: .fan) || reached(35, for: .power) {
             return [.temperature, .fan, .power, .network]
         }
-
-        if isWorkloadFocus(snapshot: snapshot, history: history, now: now) {
-            return [.cpu, .memory, .network]
-        }
-
         return MenuBarPreset.auto.visibleMetrics
-    }
-
-    private static func isThermalFocus(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> Bool {
-        recentMaximum(for: .temperature, snapshot: snapshot, history: history, now: now) ?? 0 >= 80
-            || recentMaximum(for: .fan, snapshot: snapshot, history: history, now: now) ?? 0 >= 3_000
-            || recentMaximum(for: .power, snapshot: snapshot, history: history, now: now) ?? 0 >= 35
-    }
-
-    private static func isWorkloadFocus(snapshot: MetricSnapshot, history: MetricHistory, now: Date) -> Bool {
-        recentMaximum(for: .cpu, snapshot: snapshot, history: history, now: now) ?? 0 >= 80
-            || recentMaximum(for: .memory, snapshot: snapshot, history: history, now: now) ?? 0 >= 85
-    }
-
-    private static func recentMaximum(
-        for kind: MetricKind,
-        snapshot: MetricSnapshot,
-        history: MetricHistory,
-        now: Date
-    ) -> Double? {
-        let latest = snapshot.values[kind].flatMap { metric -> Double? in
-            guard metric.state == .available else { return nil }
-            return metric.value
-        }
-        let recentMaximum = history.statistics(
-            for: kind,
-            windowSeconds: recentWindowSeconds,
-            now: now
-        )?.maximumValue
-
-        switch (latest, recentMaximum) {
-        case (.some(let latest), .some(let recentMaximum)):
-            return max(latest, recentMaximum)
-        case (.some(let latest), .none):
-            return latest
-        case (.none, .some(let recentMaximum)):
-            return recentMaximum
-        case (.none, .none):
-            return nil
-        }
     }
 }

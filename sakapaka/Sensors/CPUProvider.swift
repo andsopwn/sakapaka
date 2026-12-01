@@ -2,10 +2,10 @@ import Foundation
 import Darwin
 
 struct CPUTickSnapshot: Equatable, Sendable {
-    let user: UInt64
-    let system: UInt64
-    let idle: UInt64
-    let nice: UInt64
+    let user: UInt32
+    let system: UInt32
+    let idle: UInt32
+    let nice: UInt32
 }
 
 struct CPUUsageBreakdown: Equatable, Sendable {
@@ -21,10 +21,10 @@ enum CPUUsageCalculator {
     }
 
     static func breakdown(previous: CPUTickSnapshot, current: CPUTickSnapshot) -> CPUUsageBreakdown {
-        let user = current.user.saturatingSubtract(previous.user)
-        let system = current.system.saturatingSubtract(previous.system)
-        let idle = current.idle.saturatingSubtract(previous.idle)
-        let nice = current.nice.saturatingSubtract(previous.nice)
+        let user = UInt64(current.user &- previous.user)
+        let system = UInt64(current.system &- previous.system)
+        let idle = UInt64(current.idle &- previous.idle)
+        let nice = UInt64(current.nice &- previous.nice)
         let total = user + system + idle + nice
         guard total > 0 else {
             return CPUUsageBreakdown(totalPercent: 0, userPercent: 0, systemPercent: 0, idlePercent: 100)
@@ -44,6 +44,7 @@ enum CPUUsageCalculator {
 struct CPUProvider: MetricProvider {
     var providedKinds: [MetricKind] { [.cpu] }
 
+    private static let host = mach_host_self()
     private var previousSnapshot: CPUTickSnapshot?
 
     mutating func sample() -> [MetricValue] {
@@ -51,20 +52,14 @@ struct CPUProvider: MetricProvider {
             return [.unavailable(.cpu)]
         }
 
-        let sampledAt = Date()
-        let breakdown: CPUUsageBreakdown
-        if let previousSnapshot {
-            breakdown = CPUUsageCalculator.breakdown(previous: previousSnapshot, current: current)
-        } else {
-            breakdown = CPUUsageBreakdown(totalPercent: 0, userPercent: 0, systemPercent: 0, idlePercent: 100)
-        }
-        previousSnapshot = current
+        defer { previousSnapshot = current }
+        guard let previousSnapshot else { return [.unavailable(.cpu)] }
 
         return [Self.metricValue(
-            breakdown: breakdown,
+            breakdown: CPUUsageCalculator.breakdown(previous: previousSnapshot, current: current),
             loadAverages: Self.readLoadAverages(),
             uptimeSeconds: ProcessInfo.processInfo.systemUptime,
-            updatedAt: sampledAt
+            updatedAt: Date()
         )]
     }
 
@@ -93,41 +88,15 @@ struct CPUProvider: MetricProvider {
     }
 
     private static func readTicks() -> CPUTickSnapshot? {
-        var processorCount: natural_t = 0
-        var cpuInfo: processor_info_array_t?
-        var cpuInfoCount: mach_msg_type_number_t = 0
-
-        let result = host_processor_info(
-            mach_host_self(),
-            PROCESSOR_CPU_LOAD_INFO,
-            &processorCount,
-            &cpuInfo,
-            &cpuInfoCount
-        )
-
-        guard result == KERN_SUCCESS, let cpuInfo else {
-            return nil
+        var info = host_cpu_load_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(host, HOST_CPU_LOAD_INFO, $0, &count)
+            }
         }
-
-        defer {
-            let byteCount = vm_size_t(Int(cpuInfoCount) * MemoryLayout<integer_t>.stride)
-            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: cpuInfo), byteCount)
-        }
-
-        var user: UInt64 = 0
-        var system: UInt64 = 0
-        var idle: UInt64 = 0
-        var nice: UInt64 = 0
-        let stride = Int(CPU_STATE_MAX)
-
-        for index in 0..<Int(processorCount) {
-            let base = index * stride
-            user += UInt64(max(0, cpuInfo[base + Int(CPU_STATE_USER)]))
-            system += UInt64(max(0, cpuInfo[base + Int(CPU_STATE_SYSTEM)]))
-            idle += UInt64(max(0, cpuInfo[base + Int(CPU_STATE_IDLE)]))
-            nice += UInt64(max(0, cpuInfo[base + Int(CPU_STATE_NICE)]))
-        }
-
+        guard result == KERN_SUCCESS else { return nil }
+        let (user, system, idle, nice) = info.cpu_ticks
         return CPUTickSnapshot(user: user, system: system, idle: idle, nice: nice)
     }
 
@@ -138,11 +107,5 @@ struct CPUProvider: MetricProvider {
             return [0, 0, 0]
         }
         return loadAverages
-    }
-}
-
-private extension UInt64 {
-    func saturatingSubtract(_ other: UInt64) -> UInt64 {
-        self >= other ? self - other : 0
     }
 }

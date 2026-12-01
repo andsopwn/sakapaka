@@ -2,6 +2,29 @@ import XCTest
 @testable import sakapaka
 
 final class MetricHistoryTests: XCTestCase {
+    func testCachedReadingsAreRecordedOnlyOnceAndExpireEvenWhenKindIsAbsent() {
+        let start = Date(timeIntervalSince1970: 100)
+        var history = MetricHistory(retentionSeconds: 60)
+        let first = snapshot(kind: .disk, value: 40, sampledAt: start)
+        history.record(snapshot: first)
+        history.record(snapshot: MetricSnapshot(values: first.values, sampledAt: start.addingTimeInterval(15)))
+        history.record(snapshot: snapshot(kind: .disk, value: 60, sampledAt: start.addingTimeInterval(30)))
+        XCTAssertEqual(history.samples(for: .disk).count, 2)
+        XCTAssertEqual(history.statistics(for: .disk, windowSeconds: 60, now: start.addingTimeInterval(30))?.averageValue, 50)
+        history.record(snapshot: MetricSnapshot(values: [:], sampledAt: start.addingTimeInterval(100)))
+        XCTAssertTrue(history.samples(for: .disk).isEmpty)
+    }
+
+    func testWindowIncludesBoundaryAndIgnoresFutureReadingsAfterCompaction() {
+        var history = MetricHistory(retentionSeconds: 10)
+        for tick in 0...300 {
+            history.record(snapshot: snapshot(kind: .cpu, value: Double(tick), sampledAt: Date(timeIntervalSince1970: Double(tick))))
+        }
+        let now = Date(timeIntervalSince1970: 298)
+        history.record(snapshot: snapshot(kind: .cpu, value: 42, sampledAt: now))
+        XCTAssertEqual(history.samples(for: .cpu, windowSeconds: 2, now: now).map(\.value), [296, 297, 42])
+    }
+
     func testRecordingSnapshotTrimsSamplesToRetentionWindow() {
         var history = MetricHistory(retentionSeconds: 60)
         history.record(snapshot: snapshot(kind: .cpu, value: 10, sampledAt: Date(timeIntervalSince1970: 0)))

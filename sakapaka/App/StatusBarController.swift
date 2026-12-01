@@ -3,81 +3,57 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class StatusBarController: NSObject {
-    private let statusItem: NSStatusItem
+final class StatusBarController: NSObject, NSPopoverDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
-    private var cancellables: Set<AnyCancellable> = []
-    private var currentMetricHistory: MetricHistory
-    private var currentMenuBarText: String
+    private let metricStore: MetricStore
+    private let settingsStore: AppSettingsStore
+    private let presentation = MenuBarPresentation()
+    private var titleObservation: AnyCancellable?
 
-    init(
-        metricStore: MetricStore,
-        settingsStore: AppSettingsStore,
-        petWindowController: FloatingPetWindowController
-    ) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        currentMenuBarText = metricStore.menuBarText
-        currentMetricHistory = metricStore.history
+    init(metricStore: MetricStore, settingsStore: AppSettingsStore) {
+        self.metricStore = metricStore
+        self.settingsStore = settingsStore
         super.init()
 
-        if let button = statusItem.button {
-            button.title = ""
-            button.attributedTitle = MenuBarPresentation.attributedStatusTitle(
-                text: currentMenuBarText,
-                networkHistory: []
-            )
-            button.target = self
-            button.action = #selector(togglePopover)
-        }
-
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePopover)
+        statusItem.button?.setAccessibilityLabel("sakapaka")
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 370, height: 620)
-        popover.contentViewController = NSHostingController(
-            rootView: DetailPanelView(
-                metricStore: metricStore,
-                settingsStore: settingsStore,
-                toggleFloatingPet: {
-                    petWindowController.toggle()
-                }
-            )
-        )
+        popover.animates = false
+        popover.delegate = self
 
-        metricStore.$menuBarText
-            .receive(on: RunLoop.main)
-            .sink { [weak self] text in
-                self?.currentMenuBarText = text
-                self?.applyStatusTitle()
-            }
-            .store(in: &cancellables)
-
-        metricStore.$history
-            .receive(on: RunLoop.main)
-            .sink { [weak self] history in
-                self?.currentMetricHistory = history
-                self?.applyStatusTitle()
-            }
-            .store(in: &cancellables)
+        titleObservation = metricStore.menuBar.sink { [weak self] content in
+            guard let self, let button = statusItem.button else { return }
+            presentation.update(button, with: content)
+        }
     }
 
     @objc private func togglePopover() {
         guard let button = statusItem.button else { return }
-
         if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            popover.close()
+            return
         }
+
+        let height = min(560, (button.window?.screen?.visibleFrame.height ?? 620) - 24)
+        let size = NSSize(width: 400, height: height)
+        let panel = DetailPanelView(metricStore: metricStore, settingsStore: settingsStore) { [weak self] in
+            self?.popover.close()
+        }
+        popover.contentViewController = NSHostingController(rootView: panel.frame(width: size.width, height: size.height))
+        popover.contentSize = size
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
-    private func applyStatusTitle() {
-        guard let button = statusItem.button else { return }
-        button.title = ""
-        button.attributedTitle = MenuBarPresentation.attributedStatusTitle(
-            text: currentMenuBarText,
-            networkHistory: currentMenuBarText.contains("NET")
-                ? MenuBarPresentation.networkHistory(from: currentMetricHistory)
-                : []
-        )
+    func popoverWillShow(_ notification: Notification) {
+        metricStore.isDetailPopoverShown = true
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        metricStore.isDetailPopoverShown = false
+        popover.contentViewController = nil
     }
 }

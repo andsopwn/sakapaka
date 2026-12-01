@@ -1,197 +1,143 @@
 import Combine
 import Foundation
 
+struct MenuBarContent: Equatable {
+    struct NetworkGraph: Equatable {
+        let history: [NetworkGraphSample]
+        let windowEnd: Date
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            // An empty graph keeps displaying the same placeholder as its time window advances.
+            lhs.windowEnd == rhs.windowEnd ? lhs.history == rhs.history : lhs.history.isEmpty && rhs.history.isEmpty
+        }
+    }
+
+    let text: String
+    let title: String
+    let graph: NetworkGraph?
+
+    init(snapshot: MetricSnapshot, settings: AppSettings, history: MetricHistory) {
+        let kinds = settings.menuBarPreset == .auto
+            ? MenuBarAutoPresetPolicy.visibleMetrics(snapshot: snapshot, history: history, now: snapshot.sampledAt)
+            : settings.menuMetrics
+        let segments = kinds.map { kind in
+            let reading: String
+            if let metric = snapshot.values[kind], metric.state == .available, let value = metric.value {
+                reading = MetricFormatter.value(value, for: kind, temperatureUnit: settings.temperatureUnit)
+            } else {
+                switch kind {
+                case .cpu, .memory, .disk: reading = "--%"
+                case .network: reading = "--/s"
+                case .temperature, .fan, .power: reading = "--"
+                }
+            }
+            return "\(kind.shortLabel) \(reading)"
+        }
+        text = segments.isEmpty ? "sakapaka" : segments.joined(separator: "  ")
+        if kinds.contains(.network) {
+            title = zip(kinds, segments).compactMap { $0 == .network ? nil : $1 }.joined(separator: "  ")
+            let samples = snapshot.values[.network]?.state == .available
+                ? MenuBarPresentation.networkHistory(from: history, now: snapshot.sampledAt)
+                : []
+            graph = NetworkGraph(history: samples, windowEnd: snapshot.sampledAt)
+        } else {
+            title = text
+            graph = nil
+        }
+    }
+
+    var accessibilityValue: String {
+        guard let latest = graph?.history.last else { return text }
+        return "\(text)\n↓ \(MetricFormatter.bytes(latest.download))/s   ↑ \(MetricFormatter.bytes(latest.upload))/s"
+    }
+}
+
 @MainActor
 final class MetricStore: ObservableObject {
     @Published private(set) var snapshot: MetricSnapshot = .empty
-    @Published private(set) var history: MetricHistory
-    @Published private(set) var menuBarText: String
+    private(set) var history = MetricHistory()
+    let menuBar: CurrentValueSubject<MenuBarContent, Never>
+
+    var isLowPowerModeEnabled = false {
+        didSet { updateSamplingIfRunning(for: settingsStore.settings) }
+    }
+    var isDetailPopoverShown = false {
+        didSet { updateSamplingIfRunning(for: settingsStore.settings) }
+    }
+    var activeSamplingInterval: TimeInterval? { sampling?.interval }
 
     private let settingsStore: AppSettingsStore
-    private var sampleMetrics: @Sendable () -> MetricSnapshot
-    private let samplingQueue = DispatchQueue(label: "com.sakapaka.metrics.sampling", qos: .utility)
-    private var samplingGeneration: UInt64 = 0
-    private var settingsCancellables: Set<AnyCancellable> = []
-    private var isRunning = false
-    nonisolated(unsafe) private var timer: Timer?
+    private let sampleMetrics: @Sendable () async -> MetricSnapshot
+    private var sampling: (interval: TimeInterval, task: Task<Void, Never>)?
+    private var settingsObservation: AnyCancellable?
 
-    init(settingsStore: AppSettingsStore = AppSettingsStore(), sampler: AggregateMetricSampler = AggregateMetricSampler()) {
-        let initialHistory = MetricHistory()
-        self.settingsStore = settingsStore
-        self.history = initialHistory
-        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, settings: settingsStore.settings, history: initialHistory)
-        let samplerBox = MetricSamplerBox(sampler: sampler)
-        self.sampleMetrics = {
-            samplerBox.sample()
-        }
-        observeSamplingInterval()
+    convenience init(settingsStore: AppSettingsStore) {
+        let sampler = AggregateMetricSampler()
+        self.init(settingsStore: settingsStore) { await sampler.sample() }
     }
 
-    init(settingsStore: AppSettingsStore = AppSettingsStore(), sample: @escaping @Sendable () -> MetricSnapshot) {
-        let initialHistory = MetricHistory()
+    init(settingsStore: AppSettingsStore, sample: @escaping @Sendable () async -> MetricSnapshot) {
         self.settingsStore = settingsStore
-        self.history = initialHistory
-        self.menuBarText = Self.buildMenuBarText(snapshot: .empty, settings: settingsStore.settings, history: initialHistory)
         self.sampleMetrics = sample
-        observeSamplingInterval()
+        menuBar = CurrentValueSubject(MenuBarContent(snapshot: .empty, settings: settingsStore.settings, history: history))
+        settingsObservation = settingsStore.$settings.dropFirst().sink { [weak self] settings in
+            guard let self else { return }
+            // @Published delivers the new settings before the store's getter changes.
+            self.updateSamplingIfRunning(for: settings)
+            self.updateMenuBar(settings: settings)
+        }
     }
 
     deinit {
-        timer?.invalidate()
+        sampling?.task.cancel()
     }
 
     func start() {
-        isRunning = true
-        restartTimer()
+        scheduleSampling(for: settingsStore.settings)
     }
 
     func stop() {
-        isRunning = false
-        samplingGeneration += 1
-        timer?.invalidate()
-        timer = nil
+        sampling?.task.cancel()
+        sampling = nil
     }
 
-    func poll() {
-        apply(snapshot: sampleMetrics())
+    private func updateSamplingIfRunning(for settings: AppSettings) {
+        guard sampling != nil else { return }
+        scheduleSampling(for: settings)
+    }
+
+    private func scheduleSampling(for settings: AppSettings) {
+        let interval = isLowPowerModeEnabled && !isDetailPopoverShown ? 5 : settings.samplingIntervalSeconds
+        guard interval != activeSamplingInterval else { return }
+        sampling?.task.cancel()
+        let task = Task(priority: .utility) { [weak self] in
+            let clock = ContinuousClock()
+            while !Task.isCancelled {
+                let deadline = clock.now + .seconds(interval)
+                await self?.poll()
+                let next = deadline > clock.now ? deadline : clock.now + .seconds(interval)
+                try? await clock.sleep(until: next, tolerance: .seconds(interval * 0.1))
+            }
+        }
+        sampling = (interval, task)
+    }
+
+    func poll() async {
+        let reading = await sampleMetrics()
+        guard !Task.isCancelled else { return }
+        apply(snapshot: reading)
     }
 
     func apply(snapshot: MetricSnapshot) {
         history.record(snapshot: snapshot)
         self.snapshot = snapshot
-        menuBarText = Self.buildMenuBarText(snapshot: snapshot, settings: settingsStore.settings, history: history)
+        updateMenuBar(settings: settingsStore.settings)
     }
 
-    private func observeSamplingInterval() {
-        settingsStore.$settings
-            .map(\.samplingIntervalSeconds)
-            .removeDuplicates()
-            .dropFirst()
-            .sink { [weak self] _ in
-                guard let self, self.isRunning else { return }
-                self.restartTimer()
-            }
-            .store(in: &settingsCancellables)
-
-        settingsStore.$settings
-            .removeDuplicates { lhs, rhs in
-                lhs.menuBarPreset == rhs.menuBarPreset
-                    && lhs.visibleMenuMetrics == rhs.visibleMenuMetrics
-            }
-            .dropFirst()
-            .sink { [weak self] settings in
-                guard let self else { return }
-                self.menuBarText = Self.buildMenuBarText(
-                    snapshot: self.snapshot,
-                    settings: settings,
-                    history: self.history
-                )
-            }
-            .store(in: &settingsCancellables)
-    }
-
-    private func restartTimer() {
-        samplingGeneration += 1
-        let generation = samplingGeneration
-        timer?.invalidate()
-        pollInBackground(generation: generation)
-        timer = Timer.scheduledTimer(withTimeInterval: settingsStore.settings.samplingIntervalSeconds, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.pollInBackground(generation: generation)
-            }
+    private func updateMenuBar(settings: AppSettings) {
+        let content = MenuBarContent(snapshot: snapshot, settings: settings, history: history)
+        if content != menuBar.value {
+            menuBar.send(content)
         }
-    }
-
-    private func pollInBackground(generation: UInt64) {
-        let sampleMetrics = sampleMetrics
-        samplingQueue.async { [weak self, sampleMetrics] in
-            let snapshot = sampleMetrics()
-            Task { @MainActor [weak self] in
-                guard let self, self.samplingGeneration == generation else {
-                    return
-                }
-                self.apply(snapshot: snapshot)
-            }
-        }
-    }
-
-    private static func buildMenuBarText(snapshot: MetricSnapshot, settings: AppSettings, history: MetricHistory) -> String {
-        let visibleMetrics: [MetricKind]
-        if settings.menuBarPreset == .auto {
-            visibleMetrics = MenuBarAutoPresetPolicy.visibleMetrics(
-                snapshot: snapshot,
-                history: history,
-                now: snapshot.sampledAt
-            )
-        } else {
-            visibleMetrics = settings.visibleMenuMetrics
-        }
-
-        let parts = visibleMetrics.compactMap { kind -> String? in
-            guard let value = snapshot.values[kind] else {
-                return placeholder(for: kind)
-            }
-            return text(for: value)
-        }
-
-        let menuText = parts.filter { !$0.isEmpty }.joined(separator: "  ")
-        return menuText.isEmpty ? "sakapaka" : menuText
-    }
-
-    private static func placeholder(for kind: MetricKind) -> String {
-        switch kind {
-        case .cpu:
-            return "CPU --%"
-        case .memory:
-            return "RAM --%"
-        case .disk:
-            return "DSK --%"
-        case .network:
-            return "NET --/s"
-        case .temperature:
-            return "TEMP --"
-        case .fan:
-            return "FAN --"
-        case .power:
-            return "PWR --"
-        }
-    }
-
-    private static func text(for metric: MetricValue) -> String? {
-        guard metric.state == .available, let value = metric.value else {
-            return placeholder(for: metric.kind)
-        }
-
-        switch metric.kind {
-        case .cpu:
-            return "CPU \(MetricFormatter.percent(value))"
-        case .memory:
-            return "RAM \(MetricFormatter.percent(value))"
-        case .disk:
-            return "DSK \(MetricFormatter.percent(value))"
-        case .network:
-            return "NET \(MetricFormatter.bytes(value))/s"
-        case .temperature:
-            return "TEMP \(MetricFormatter.temperatureCelsius(value))"
-        case .fan:
-            return "FAN \(MetricFormatter.fanRPM(value))"
-        case .power:
-            return "PWR \(MetricFormatter.powerWatts(value))"
-        }
-    }
-}
-
-private final class MetricSamplerBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var sampler: AggregateMetricSampler
-
-    init(sampler: AggregateMetricSampler) {
-        self.sampler = sampler
-    }
-
-    func sample() -> MetricSnapshot {
-        lock.lock()
-        defer { lock.unlock() }
-        return sampler.sample()
     }
 }

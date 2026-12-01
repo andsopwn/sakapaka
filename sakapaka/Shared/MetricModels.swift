@@ -9,6 +9,18 @@ enum MetricKind: String, Codable, CaseIterable, Equatable, Sendable {
     case fan
     case power
 
+    var displayName: String {
+        switch self {
+        case .cpu: return "CPU"
+        case .memory: return "Memory"
+        case .disk: return "Disk"
+        case .network: return "Network"
+        case .temperature: return "Temperature"
+        case .fan: return "Fan"
+        case .power: return "Power"
+        }
+    }
+
     var shortLabel: String {
         switch self {
         case .cpu: return "CPU"
@@ -96,36 +108,41 @@ enum SensorDiagnostics {
     static func rows(
         from snapshot: MetricSnapshot,
         history: MetricHistory? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        temperatureUnit: TemperatureUnit = .celsius
     ) -> [SensorDiagnosticRow] {
         diagnosedKinds.map { kind in
             let state = snapshot.values[kind]?.state ?? .temporarilyUnavailable
             let stats = history?.statistics(for: kind, windowSeconds: statsWindowSeconds, now: now)
-            return SensorDiagnosticRow(
-                kind: kind,
-                status: state.displayText,
-                hint: hint(for: state),
-                valueSummary: stats.map { valueSummary(for: kind, stats: $0) },
-                lastSuccessSummary: stats.map { lastSuccessSummary(lastAvailableAt: $0.lastAvailableAt, now: now) }
-            )
+            return row(for: kind, state: state, stats: stats, now: now, temperatureUnit: temperatureUnit)
         }
     }
 
+    static func row(for kind: MetricKind, state: SensorAccessState, stats: MetricHistoryStats?,
+                    now: Date, temperatureUnit: TemperatureUnit) -> SensorDiagnosticRow {
+        SensorDiagnosticRow(
+            kind: kind,
+            status: state.displayText,
+            hint: hint(for: state),
+            valueSummary: stats.map {
+                let prefix = state == .available ? "Now" : "Last"
+                func formatted(_ value: Double) -> String {
+                    MetricFormatter.value(value, for: kind, temperatureUnit: temperatureUnit)
+                }
+                return "\(prefix) \(formatted($0.latestValue)) · Avg \(formatted($0.averageValue)) · Peak \(formatted($0.maximumValue))"
+            },
+            lastSuccessSummary: stats.map { lastSuccessSummary(lastAvailableAt: $0.lastAvailableAt, now: now) }
+        )
+    }
+
     static func summary(for snapshot: MetricSnapshot) -> String {
-        let rows = rows(from: snapshot)
         guard !snapshot.values.isEmpty else {
-            return "SMC sensors: waiting for first sample"
+            return "Waiting for sensors"
         }
-
-        let availableCount = rows.filter { row in
-            snapshot.values[row.kind]?.state == .available
+        let availableCount = diagnosedKinds.filter { kind in
+            snapshot.values[kind]?.state == .available
         }.count
-
-        if availableCount == rows.count {
-            return "SMC sensors: all available"
-        }
-
-        return "SMC sensors: \(availableCount)/\(rows.count) available"
+        return "\(availableCount) of \(diagnosedKinds.count) available"
     }
 
     private static func hint(for state: SensorAccessState) -> String {
@@ -133,21 +150,17 @@ enum SensorDiagnostics {
         case .available:
             return "Reading normally."
         case .notAuthorized:
-            return "Grant sensor access or install from the signed app package."
+            return "macOS denied access to this sensor."
         case .unsupportedHardware:
             return "This Mac does not expose this SMC sensor."
         case .temporarilyUnavailable:
             return "Waiting for the next SMC sample."
         case .unknownFailure:
-            return "Sensor read failed; restart sakapaka if it persists."
+            return "The sensor could not be read."
         }
     }
 
-    private static func valueSummary(for kind: MetricKind, stats: MetricHistoryStats) -> String {
-        "Now \(formatted(stats.latestValue, for: kind)) · Avg \(formatted(stats.averageValue, for: kind)) · Peak \(formatted(stats.maximumValue, for: kind))"
-    }
-
-    private static func lastSuccessSummary(lastAvailableAt: Date, now: Date) -> String {
+    static func lastSuccessSummary(lastAvailableAt: Date, now: Date) -> String {
         let age = max(0, now.timeIntervalSince(lastAvailableAt))
         if age < 1 {
             return "Last read just now"
@@ -159,24 +172,24 @@ enum SensorDiagnostics {
         let minutes = Int((age / 60).rounded())
         return "Last read \(minutes)m ago"
     }
+}
 
-    private static func formatted(_ value: Double, for kind: MetricKind) -> String {
+enum MetricFormatter {
+    static func value(_ value: Double, for kind: MetricKind, temperatureUnit: TemperatureUnit = .celsius) -> String {
         switch kind {
         case .cpu, .memory, .disk:
             return MetricFormatter.percent(value)
         case .network:
             return "\(MetricFormatter.bytes(value))/s"
         case .temperature:
-            return MetricFormatter.temperatureCelsius(value)
+            return temperature(value, unit: temperatureUnit)
         case .fan:
             return MetricFormatter.fanRPM(value)
         case .power:
             return MetricFormatter.powerWatts(value)
         }
     }
-}
 
-enum MetricFormatter {
     static func percent(_ value: Double) -> String {
         "\(Int(value.rounded()))%"
     }
@@ -195,8 +208,11 @@ enum MetricFormatter {
         return String(format: "%.1f %@", value, units[index])
     }
 
-    static func temperatureCelsius(_ value: Double) -> String {
-        "\(Int(value.rounded()))°C"
+    static func temperature(_ celsius: Double, unit: TemperatureUnit = .celsius) -> String {
+        switch unit {
+        case .celsius: return "\(Int(celsius.rounded()))°C"
+        case .fahrenheit: return "\(Int((celsius * 9 / 5 + 32).rounded()))°F"
+        }
     }
 
     static func fanRPM(_ value: Double) -> String {

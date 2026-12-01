@@ -14,7 +14,8 @@ final class MetricFormatterTests: XCTestCase {
     }
 
     func testFormatsTemperatureAndFanValues() {
-        XCTAssertEqual(MetricFormatter.temperatureCelsius(62.4), "62°C")
+        XCTAssertEqual(MetricFormatter.temperature(62.4), "62°C")
+        XCTAssertEqual(MetricFormatter.temperature(0, unit: .fahrenheit), "32°F")
         XCTAssertEqual(MetricFormatter.fanRPM(1987), "1987 RPM")
         XCTAssertEqual(MetricFormatter.powerWatts(12.5), "12.5 W")
     }

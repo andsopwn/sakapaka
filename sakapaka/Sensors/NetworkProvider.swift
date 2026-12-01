@@ -36,22 +36,14 @@ struct NetworkProvider: MetricProvider {
     private var previousSnapshot: NetworkByteSnapshot?
 
     mutating func sample() -> [MetricValue] {
-        guard let current = Self.readBytes() else {
+        guard let current = Self.readBytesFromRoutingTable() else {
             return [.unavailable(.network)]
         }
 
-        let rate: NetworkRate
-        if let previousSnapshot {
-            guard let availableRate = NetworkRateCalculator.rate(previous: previousSnapshot, current: current) else {
-                self.previousSnapshot = current
-                return [.unavailable(.network)]
-            }
-            rate = availableRate
-        } else {
-            rate = NetworkRate(receivedPerSecond: 0, sentPerSecond: 0)
+        defer { previousSnapshot = current }
+        guard let previousSnapshot, let rate = NetworkRateCalculator.rate(previous: previousSnapshot, current: current) else {
+            return [.unavailable(.network)]
         }
-        previousSnapshot = current
-
         return [Self.metricValue(from: rate, updatedAt: current.sampledAt)]
     }
 
@@ -69,10 +61,6 @@ struct NetworkProvider: MetricProvider {
         )
     }
 
-    private static func readBytes() -> NetworkByteSnapshot? {
-        readBytesFromRoutingTable()
-    }
-
     private static func readBytesFromRoutingTable() -> NetworkByteSnapshot? {
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
         var length = 0
@@ -82,11 +70,12 @@ struct NetworkProvider: MetricProvider {
         }
 
         var buffer = [UInt8](repeating: 0, count: length)
-        guard sysctl(&mib, u_int(mib.count), &buffer, &length, nil, 0) == 0 else {
+        guard sysctl(&mib, u_int(mib.count), &buffer, &length, nil, 0) == 0, length <= buffer.count else {
             return nil
         }
 
-        return parseRoutingTableBytes(Array(buffer.prefix(min(length, buffer.count))), sampledAt: Date())
+        buffer.removeLast(buffer.count - length)
+        return parseRoutingTableBytes(buffer, sampledAt: Date())
     }
 
     static func parseRoutingTableBytes(_ bytes: [UInt8], sampledAt: Date) -> NetworkByteSnapshot? {
@@ -104,7 +93,7 @@ struct NetworkProvider: MetricProvider {
             let messageLength = bytes.withUnsafeBytes { rawBuffer in
                 Int(rawBuffer.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
             }
-            guard messageLength > 0, offset + messageLength <= bytes.count else {
+            guard messageLength >= commonHeaderSize, offset + messageLength <= bytes.count else {
                 return nil
             }
 
