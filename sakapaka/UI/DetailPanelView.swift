@@ -10,6 +10,7 @@ struct DetailPanelView: View {
     @AppStorage("sakapaka.detailMetric") private var selection = MetricKind.cpu
     @AppStorage("sakapaka.detailHistoryMinutes") private var historyRange = HistoryRange.oneMinute
     @State private var sensorsExpanded = false
+    @ObservedObject private var updater = AppUpdater.shared
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
 
@@ -77,16 +78,23 @@ struct DetailPanelView: View {
             .help("Open settings")
 
             Menu {
+                Button(updater.actionTitle) {
+                    closePopover()
+                    updater.check()
+                }
+                .disabled(updater.busy)
+                Divider()
                 Button("Quit sakapaka") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 26, height: 26)
+                Image(systemName: updater.availableTag == nil ? "ellipsis.circle" : "arrow.down.circle.fill")
+                    .frame(width: 26, height: 26)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More actions")
-            .help("More actions")
+            .help(updater.availableTag == nil ? "More actions" : updater.actionTitle)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -212,7 +220,15 @@ struct DetailPanelView: View {
             HStack(alignment: .top, spacing: 8) {
                 ForEach(SensorDiagnostics.diagnosedKinds, id: \.self) { kind in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(kind.displayName).font(.caption).foregroundStyle(.secondary)
+                        if kind == .temperature {
+                            LivePanelValue(metricStore.$snapshot.map {
+                                $0.values[.temperature]?.components["cpuSensorCount"] == nil ? "Temperature" : "CPU temp avg"
+                            }.removeDuplicates()) { label in
+                                Text(label).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(kind.displayName).font(.caption).foregroundStyle(.secondary)
+                        }
                         LivePanelValue(DetailPanelModel.reading(for: kind, store: metricStore, settings: settingsStore)) { value in
                             Text(value).font(.callout.weight(.semibold).monospacedDigit())
                         }
@@ -229,6 +245,7 @@ struct DetailPanelView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(row.kind.displayName) · \(row.status)").font(.callout.weight(.medium))
                             if let summary = row.valueSummary { Text(summary).monospacedDigit() }
+                            if let source = row.sourceSummary { Text(source).monospacedDigit() }
                             if let lastAvailableAt {
                                 SensorReadAge(lastAvailableAt: lastAvailableAt, metricStore: metricStore)
                             } else {

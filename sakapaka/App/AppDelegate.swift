@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         metricStore.isLowPowerModeEnabled = processInfo.isLowPowerModeEnabled
         metricStore.start()
+        AppUpdater.shared.scheduleChecks(enabled: UserDefaults.standard.bool(forKey: AppUpdater.automaticKey))
     }
 
     func applicationWillTerminate(_ notification: Notification) {

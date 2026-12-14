@@ -31,7 +31,9 @@ struct MenuBarContent: Equatable {
                 case .temperature, .fan, .power: reading = "--"
                 }
             }
-            return "\(kind.shortLabel) \(reading)"
+            let isAverage = kind == .temperature && snapshot.values[kind]?.components["cpuSensorCount"] != nil
+            let label = isAverage ? "TEMP AVG" : kind.shortLabel
+            return "\(label) \(reading)"
         }
         text = segments.isEmpty ? "sakapaka" : segments.joined(separator: "  ")
         if kinds.contains(.network) {

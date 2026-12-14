@@ -131,10 +131,15 @@ enum MenuBarAutoPresetPolicy {
 
     static func visibleMetrics(snapshot: MetricSnapshot, history: MetricHistory, now: Date = Date()) -> [MetricKind] {
         func reached(_ threshold: Double, for kind: MetricKind) -> Bool {
+            // Keep Auto responsive to individual hot readings even when the menu shows an average.
+            func meetsThreshold(_ value: Double?, _ components: [String: Double]) -> Bool {
+                if let value, value >= threshold { return true }
+                return kind == .temperature && max(components["cpuMax"] ?? 0, components["TCMb"] ?? 0) >= threshold
+            }
             if let metric = snapshot.values[kind], metric.state == .available,
-               let value = metric.value, value >= threshold { return true }
+               meetsThreshold(metric.value, metric.components) { return true }
             return history.samples(for: kind, windowSeconds: recentWindowSeconds, now: now).reversed().contains {
-                $0.state == .available && ($0.value ?? -.infinity) >= threshold
+                $0.state == .available && meetsThreshold($0.value, $0.components)
             }
         }
         if reached(80, for: .temperature) || reached(3_000, for: .fan) || reached(35, for: .power) {

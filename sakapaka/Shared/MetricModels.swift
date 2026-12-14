@@ -98,6 +98,7 @@ struct SensorDiagnosticRow: Equatable, Sendable {
     let status: String
     let hint: String
     let valueSummary: String?
+    let sourceSummary: String?
     let lastSuccessSummary: String?
 }
 
@@ -112,15 +113,15 @@ enum SensorDiagnostics {
         temperatureUnit: TemperatureUnit = .celsius
     ) -> [SensorDiagnosticRow] {
         diagnosedKinds.map { kind in
-            let state = snapshot.values[kind]?.state ?? .temporarilyUnavailable
             let stats = history?.statistics(for: kind, windowSeconds: statsWindowSeconds, now: now)
-            return row(for: kind, state: state, stats: stats, now: now, temperatureUnit: temperatureUnit)
+            return row(for: kind, metric: snapshot.values[kind], stats: stats, now: now, temperatureUnit: temperatureUnit)
         }
     }
 
-    static func row(for kind: MetricKind, state: SensorAccessState, stats: MetricHistoryStats?,
+    static func row(for kind: MetricKind, metric: MetricValue?, stats: MetricHistoryStats?,
                     now: Date, temperatureUnit: TemperatureUnit) -> SensorDiagnosticRow {
-        SensorDiagnosticRow(
+        let state = metric?.state ?? .temporarilyUnavailable
+        return SensorDiagnosticRow(
             kind: kind,
             status: state.displayText,
             hint: hint(for: state),
@@ -131,8 +132,22 @@ enum SensorDiagnostics {
                 }
                 return "\(prefix) \(formatted($0.latestValue)) · Avg \(formatted($0.averageValue)) · Peak \(formatted($0.maximumValue))"
             },
+            sourceSummary: temperatureSource(metric, unit: temperatureUnit),
             lastSuccessSummary: stats.map { lastSuccessSummary(lastAvailableAt: $0.lastAvailableAt, now: now) }
         )
+    }
+
+    private static func temperatureSource(_ metric: MetricValue?, unit: TemperatureUnit) -> String? {
+        guard let metric, metric.kind == .temperature, metric.state == .available else { return nil }
+        let values = metric.components
+        guard let count = values["cpuSensorCount"], let hottest = values["cpuMax"] else {
+            return values["TCMb"] == nil ? nil : "Single sensor · TCMb"
+        }
+        var summary = "\(Int(count)) CPU sensors · Hottest now \(MetricFormatter.temperature(hottest, unit: unit))"
+        if let raw = values["TCMb"] {
+            summary += " · TCMb \(MetricFormatter.temperature(raw, unit: unit))"
+        }
+        return summary
     }
 
     static func summary(for snapshot: MetricSnapshot) -> String {

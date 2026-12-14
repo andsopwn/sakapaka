@@ -2,6 +2,55 @@ import XCTest
 @testable import sakapaka
 
 final class SMCSensorTests: XCTestCase {
+    func testMiniAveragesValidCPUSensorsAndKeepsHotReadings() throws {
+        let keys = SMCSensorKeyCatalog.cpuTemperatureKeys(for: "Mac18,5")
+        XCTAssertEqual(keys.count, 30)
+        XCTAssertEqual(Set(keys).count, keys.count)
+        XCTAssertTrue(SMCSensorKeyCatalog.cpuTemperatureKeys(for: "unknown").isEmpty)
+        var client = SMCClient()
+        let readings: [String: Double] = [
+            "TCMb": 105, "Tp0j": 102, "Te07": 48, "Tp05": 0, "Tp07": .nan, "Te08": 131
+        ]
+        let result = client.readSensors(cpuTemperatureKeys: keys) { .success(readings[$0]) }
+        let sample = try result.get()
+        XCTAssertEqual(sample.temperatureCelsius, 75)
+        XCTAssertEqual(sample.temperatureComponents, ["cpuSensorCount": 2, "cpuMax": 102, "TCMb": 105])
+
+        var provider = SMCSensorProvider(client: MockSMCBackend(result: result))
+        let metric = try XCTUnwrap(provider.sample().first { $0.kind == .temperature })
+        let snapshot = MetricSnapshot(values: [.temperature: metric], sampledAt: metric.updatedAt)
+        var history = MetricHistory()
+        history.record(snapshot: snapshot)
+        let content = MenuBarContent(snapshot: snapshot, settings: .default, history: history)
+        XCTAssertTrue(content.text.contains("TEMP AVG 75°C"))
+        XCTAssertTrue(MenuBarAutoPresetPolicy.visibleMetrics(snapshot: snapshot, history: history,
+                                                            now: snapshot.sampledAt).contains(.temperature))
+        let row = try XCTUnwrap(SensorDiagnostics.rows(from: snapshot, temperatureUnit: .fahrenheit).first)
+        XCTAssertEqual(row.sourceSummary, "2 CPU sensors · Hottest now 216°F · TCMb 221°F")
+    }
+
+    func testMiniFallsBackAndRecoversWithoutMixingSources() throws {
+        let keys = ["Tp0j", "Te07"]
+        var client = SMCClient()
+        let fallback = try client.readSensors(cpuTemperatureKeys: keys) { key in
+            if key == "Te07" { return .failure(.temporarilyUnavailable) }
+            return .success(["TCMb": 99, "Tp0j": 60][key])
+        }.get()
+        XCTAssertEqual(fallback.temperatureCelsius, 99)
+        XCTAssertEqual(fallback.temperatureComponents, ["TCMb": 99])
+
+        let recovered = try client.readSensors(cpuTemperatureKeys: keys) { key in
+            .success(["Tp0j": 60, "Te07": 40][key])
+        }.get()
+        XCTAssertEqual(recovered.temperatureCelsius, 50)
+        XCTAssertEqual(recovered.temperatureComponents, ["cpuSensorCount": 2, "cpuMax": 60])
+
+        let denied = client.readSensors(cpuTemperatureKeys: keys) { key in
+            key == "Te07" ? .failure(.notAuthorized) : .success(55)
+        }
+        XCTAssertEqual(denied, .failure(.notAuthorized))
+    }
+
     func testCodecWritesRequestFieldsInNativeEndian() throws {
         let keyCode = try XCTUnwrap(SMCParameterCodec.keyCode(for: "TC0P"))
 

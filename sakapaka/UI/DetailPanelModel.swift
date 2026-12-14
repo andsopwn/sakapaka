@@ -56,12 +56,12 @@ enum DetailPanelModel {
         return windowChanges(for: kind, seconds: seconds, store: store)
             .map { snapshot in
                 let stats = store.history.statistics(for: kind, windowSeconds: seconds, now: snapshot.sampledAt)
-                return (snapshot.values[kind]?.state ?? .temporarilyUnavailable, stats, snapshot.sampledAt)
+                return (snapshot.values[kind], stats, snapshot.sampledAt)
             }
             .combineLatest(temperatureUnit(for: kind, settings: settings))
             .map { reading, unit in
-                let (state, stats, now) = reading
-                let row = SensorDiagnostics.row(for: kind, state: state, stats: stats, now: now, temperatureUnit: unit)
+                let (metric, stats, now) = reading
+                let row = SensorDiagnostics.row(for: kind, metric: metric, stats: stats, now: now, temperatureUnit: unit)
                 return (row: row, lastAvailableAt: stats?.lastAvailableAt)
             }
             .removeDuplicates { $0.row == $1.row && $0.lastAvailableAt == $1.lastAvailableAt }

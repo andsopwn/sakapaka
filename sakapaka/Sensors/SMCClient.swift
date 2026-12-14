@@ -5,6 +5,7 @@ struct SMCSensorReadout: Equatable, Sendable {
     let temperatureCelsius: Double?
     let fanRPM: Double?
     let powerWatts: Double?
+    var temperatureComponents: [String: Double] = [:]
 }
 
 enum SMCReadError: Error, Equatable, Sendable {
@@ -32,6 +33,18 @@ protocol SMCBackend {
 }
 
 enum SMCSensorKeyCatalog {
+    // These are sensor locations, not a one-to-one mapping to CPU cores.
+    // Only use this set on the Mac mini where the keys were observed.
+    static func cpuTemperatureKeys(for model: String) -> [String] {
+        guard model == "Mac18,5" else { return [] }
+        return [
+            "Tp05", "Tp07", "Tp09", "Tp0A", "Tp0E", "Tp0G", "Tp0I", "Tp0L",
+            "Tp0b", "Tp0d", "Tp0g", "Tp0j", "Tp0m", "Tp0o", "Tp0r", "Tp0t",
+            "Tp0u", "Tp0w", "Tp0x", "Tp0y", "Tp0z",
+            "Te07", "Te08", "Te09", "Te0c", "Te0e", "Te0f", "Te0g", "Te0h", "Te0i"
+        ]
+    }
+
     static let temperatureKeys = [
         "TC0P", "TC0E", "TC0F", "TG0P",
         "TC10", "TC11", "TC12", "TC13",
@@ -60,6 +73,13 @@ struct MockSMCBackend: SMCBackend {
 struct SMCClient: SMCBackend {
     private static let appleSMCServiceName = "AppleSMC"
     private static let smcCallSelector: UInt32 = 2
+    private static let cpuTemperatureKeys: [String] = {
+        var model = [UInt8](repeating: 0, count: 256)
+        var size = model.count
+        guard sysctlbyname("hw.model", &model, &size, nil, 0) == 0 else { return [] }
+        let name = String(decoding: model.prefix { $0 != 0 }, as: UTF8.self)
+        return SMCSensorKeyCatalog.cpuTemperatureKeys(for: name)
+    }()
 
     private var temperatureKey: String?
     private var fanKey: String?
@@ -82,10 +102,13 @@ struct SMCClient: SMCBackend {
         }
         defer { IOServiceClose(connection) }
 
-        return readSensors { Self.readValue(for: $0, connection: connection) }
+        return readSensors(cpuTemperatureKeys: Self.cpuTemperatureKeys) { Self.readValue(for: $0, connection: connection) }
     }
 
-    mutating func readSensors(using readValue: (String) -> Result<Double?, SMCReadError>) -> Result<SMCSensorReadout, SMCReadError> {
+    mutating func readSensors(
+        cpuTemperatureKeys: [String] = [],
+        using readValue: (String) -> Result<Double?, SMCReadError>
+    ) -> Result<SMCSensorReadout, SMCReadError> {
         let temperatureResult = Self.firstDecodedValue(
             for: SMCSensorKeyCatalog.temperatureKeys,
             preferredKey: &temperatureKey,
@@ -110,7 +133,27 @@ struct SMCClient: SMCBackend {
             return .failure(.notAuthorized)
         }
 
-        let temperature = temperatureResult.valueOrNil
+        var temperature = temperatureResult.valueOrNil
+        var components: [String: Double] = [:]
+        if !cpuTemperatureKeys.isEmpty {
+            var total = 0.0
+            var hottest = 0.0
+            var count = 0
+            for key in cpuTemperatureKeys {
+                let result = readValue(key)
+                if result.failure == .notAuthorized { return .failure(.notAuthorized) }
+                guard let value = result.valueOrNil, value > 0, value <= 130 else { continue }
+                total += value
+                hottest = max(hottest, value)
+                count += 1
+            }
+            if temperatureKey == "TCMb" { components["TCMb"] = temperature }
+            if count >= 2 {
+                temperature = total / Double(count)
+                components["cpuSensorCount"] = Double(count)
+                components["cpuMax"] = hottest
+            }
+        }
         let fan = fanResult.valueOrNil
         let power = powerResult.valueOrNil
 
@@ -118,7 +161,8 @@ struct SMCClient: SMCBackend {
             return .failure(results.compactMap(\.failure).first ?? .temporarilyUnavailable)
         }
 
-        return .success(SMCSensorReadout(temperatureCelsius: temperature, fanRPM: fan, powerWatts: power))
+        return .success(SMCSensorReadout(temperatureCelsius: temperature, fanRPM: fan, powerWatts: power,
+                                         temperatureComponents: components))
     }
 
     private static func firstDecodedValue(

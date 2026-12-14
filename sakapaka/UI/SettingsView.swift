@@ -5,6 +5,8 @@ struct SettingsView: View {
     @ObservedObject var settingsStore: AppSettingsStore
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
+    @ObservedObject private var updater = AppUpdater.shared
+    @AppStorage(AppUpdater.automaticKey) private var automaticChecks = false
 
     var body: some View {
         Form {
@@ -47,6 +49,17 @@ struct SettingsView: View {
                 Text("Low Power Mode uses a 5-second interval while the detail panel is closed.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Hardware sensors refresh at most every 2 seconds and disk space every 30 seconds.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Updates") {
+                LabeledContent("sakapaka \(AppUpdater.version)") {
+                    Button(updater.actionTitle) { updater.check() }
+                        .disabled(updater.busy)
+                }
+                Toggle("Check daily for updates", isOn: $automaticChecks)
+                    .onChange(of: automaticChecks) { _, enabled in updater.scheduleChecks(enabled: enabled) }
+                Text("Requires GitHub CLI access to the private repository. Downloads start only with your approval.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
