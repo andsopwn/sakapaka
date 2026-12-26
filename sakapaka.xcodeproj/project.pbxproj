@@ -10,6 +10,7 @@
 		0B2CE0D428050CF0D5BD7C00 /* sakapakaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F821A5ADD5E539E494EF8E /* sakapakaApp.swift */; };
 		0D8B9D5DD4E0F0D1D2732F4C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8B7266E71550AB95C36D28F /* SettingsView.swift */; };
 		A3BA1E75AFB38BE41994AF2D /* TopProcessesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC47B4116807E294FE07FE3 /* TopProcessesView.swift */; };
+		A5AA3FABF6888E51401A96EC /* EdgeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DE2EB836448BAC4551DDCE9 /* EdgeControls.swift */; };
 		10B0B2B173BAEF7177851BDE /* MenuBarPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B210FC5350E27BD5AA501392 /* MenuBarPresentationTests.swift */; };
 		11A0649D62027BC71D9E0117 /* MetricProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357AEF7463BE12BE63272F7B /* MetricProvider.swift */; };
 		145E5A0B7D253570E3DD7BA5 /* SensorDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15A1A1F64A4F9B121552605C /* SensorDiagnosticsTests.swift */; };
@@ -25,6 +26,7 @@
 		60E34C221A45B63C08BD02E9 /* MemoryProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 424CB3B239332FCC60925E07 /* MemoryProvider.swift */; };
 		7452CFE6E60BCDA12CF8D621 /* MetricStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE8726039F56EEB7F6F6B840 /* MetricStore.swift */; };
 		798F5D7DE08A9641821E7388 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27453443254EEA01D2BBD61B /* StatusBarController.swift */; };
+		16E2662949CDB4743DAC8B64 /* TrackpadController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43B86506093E4A9E581D969 /* TrackpadController.swift */; };
 		838386F3993615AB2793AB3B /* MetricHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F47D23B9DC71322AC5EA46C3 /* MetricHistory.swift */; };
 		8B6A5679193520FC9BC1FA5E /* DetailPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73215DA48C36044BE59C94C2 /* DetailPanelModel.swift */; };
 		8CE8A19C1808ECD2C5C3E85A /* DiskProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9579C0AB112A4396164D4E4C /* DiskProvider.swift */; };
@@ -35,12 +37,14 @@
 		B3370B971C8FB8C4C9AF30E1 /* DetailPanelModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D95AE950A907B3CE0CF5B90 /* DetailPanelModelTests.swift */; };
 		BE130D471BF001D97F518BB1 /* CPUProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB443DCC3C15A81EF735B62A /* CPUProvider.swift */; };
 		C62584F73B6DEB9260C8F0E4 /* MetricModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9857EB30E0AF5EF8C8E4C503 /* MetricModels.swift */; };
+		82ABB4205BEE363874D7FEF5 /* TrackpadGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 957257BD29C9DFED73FF02C5 /* TrackpadGesture.swift */; };
 		D9B68B08E38E569A7E54782F /* DetailPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE992BA9D0CB9FB1E54BEBD0 /* DetailPanelView.swift */; };
 		EAA142ABE5763907A1D63650 /* MetricHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C85E6BB1B93E6C2346042C8 /* MetricHistoryTests.swift */; };
 		EBA68C0AA0ABB8EE08492099 /* SMCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15429D9F44EBA90CADD66C14 /* SMCClient.swift */; };
 		FC30843032D04FC22D60E397 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80FA7246FC2799C00869795E /* AppSettings.swift */; };
 		FD2A5FB27F41F18C3B5EED1D /* MetricProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250D81529E10DA2054E6F115 /* MetricProviderTests.swift */; };
 		C2FE16AA48BE73092FF213FC /* ProcessSamplerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C9B30F87E21707BA967370C /* ProcessSamplerTests.swift */; };
+		99471A8FE45AB7925D9254BE /* TrackpadGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A05667712CB15AC68A1BF4 /* TrackpadGestureTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,7 +62,9 @@
 		15A1A1F64A4F9B121552605C /* SensorDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorDiagnosticsTests.swift; sourceTree = "<group>"; };
 		250D81529E10DA2054E6F115 /* MetricProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricProviderTests.swift; sourceTree = "<group>"; };
 		4C9B30F87E21707BA967370C /* ProcessSamplerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessSamplerTests.swift; sourceTree = "<group>"; };
+		01A05667712CB15AC68A1BF4 /* TrackpadGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadGestureTests.swift; sourceTree = "<group>"; };
 		27453443254EEA01D2BBD61B /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
+		A43B86506093E4A9E581D969 /* TrackpadController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadController.swift; sourceTree = "<group>"; };
 		3013411A70AB84E88CD5128F /* NetworkProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkProvider.swift; sourceTree = "<group>"; };
 		5200CD196CDFE6DB7F69BF9D /* ProcessSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessSampler.swift; sourceTree = "<group>"; };
 		357AEF7463BE12BE63272F7B /* MetricProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricProvider.swift; sourceTree = "<group>"; };
@@ -75,6 +81,7 @@
 		8FA387A3A98A6D9B5AE5EA93 /* MenuBarPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPresentation.swift; sourceTree = "<group>"; };
 		9579C0AB112A4396164D4E4C /* DiskProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskProvider.swift; sourceTree = "<group>"; };
 		9857EB30E0AF5EF8C8E4C503 /* MetricModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricModels.swift; sourceTree = "<group>"; };
+		957257BD29C9DFED73FF02C5 /* TrackpadGesture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadGesture.swift; sourceTree = "<group>"; };
 		9C85E6BB1B93E6C2346042C8 /* MetricHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricHistoryTests.swift; sourceTree = "<group>"; };
 		A56FCC02DE0473F04C3F9C39 /* AppSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsTests.swift; sourceTree = "<group>"; };
 		80EE5C5A5C804521A69693DB /* AppUpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdaterTests.swift; sourceTree = "<group>"; };
@@ -90,6 +97,7 @@
 		F47D23B9DC71322AC5EA46C3 /* MetricHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricHistory.swift; sourceTree = "<group>"; };
 		F8B7266E71550AB95C36D28F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0FC47B4116807E294FE07FE3 /* TopProcessesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopProcessesView.swift; sourceTree = "<group>"; };
+		5DE2EB836448BAC4551DDCE9 /* EdgeControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeControls.swift; sourceTree = "<group>"; };
 		FA274A933A96D1A8E8C191E5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FE8726039F56EEB7F6F6B840 /* MetricStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -105,6 +113,7 @@
 				FE8726039F56EEB7F6F6B840 /* MetricStore.swift */,
 				F0F821A5ADD5E539E494EF8E /* sakapakaApp.swift */,
 				27453443254EEA01D2BBD61B /* StatusBarController.swift */,
+				A43B86506093E4A9E581D969 /* TrackpadController.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -125,6 +134,7 @@
 				CE992BA9D0CB9FB1E54BEBD0 /* DetailPanelView.swift */,
 				F8B7266E71550AB95C36D28F /* SettingsView.swift */,
 				0FC47B4116807E294FE07FE3 /* TopProcessesView.swift */,
+				5DE2EB836448BAC4551DDCE9 /* EdgeControls.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -140,6 +150,7 @@
 				9C85E6BB1B93E6C2346042C8 /* MetricHistoryTests.swift */,
 				250D81529E10DA2054E6F115 /* MetricProviderTests.swift */,
 				4C9B30F87E21707BA967370C /* ProcessSamplerTests.swift */,
+				01A05667712CB15AC68A1BF4 /* TrackpadGestureTests.swift */,
 				15A1A1F64A4F9B121552605C /* SensorDiagnosticsTests.swift */,
 				499F6B79C2D70F1932EF3974 /* SMCSensorTests.swift */,
 				7706FD81AD80469FCBC6A03B /* SmokeTests.swift */,
@@ -162,6 +173,7 @@
 				80FA7246FC2799C00869795E /* AppSettings.swift */,
 				F47D23B9DC71322AC5EA46C3 /* MetricHistory.swift */,
 				9857EB30E0AF5EF8C8E4C503 /* MetricModels.swift */,
+				957257BD29C9DFED73FF02C5 /* TrackpadGesture.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -292,6 +304,7 @@
 				EAA142ABE5763907A1D63650 /* MetricHistoryTests.swift in Sources */,
 				FD2A5FB27F41F18C3B5EED1D /* MetricProviderTests.swift in Sources */,
 				C2FE16AA48BE73092FF213FC /* ProcessSamplerTests.swift in Sources */,
+				99471A8FE45AB7925D9254BE /* TrackpadGestureTests.swift in Sources */,
 				3A73B9C45004919A05F2DFC4 /* SMCSensorTests.swift in Sources */,
 				145E5A0B7D253570E3DD7BA5 /* SensorDiagnosticsTests.swift in Sources */,
 				1C52E3840E9E25D65B5E664D /* SmokeTests.swift in Sources */,
@@ -314,6 +327,7 @@
 				60713A6D0108ADF468C1CFA3 /* MenuBarPresentation.swift in Sources */,
 				838386F3993615AB2793AB3B /* MetricHistory.swift in Sources */,
 				C62584F73B6DEB9260C8F0E4 /* MetricModels.swift in Sources */,
+				82ABB4205BEE363874D7FEF5 /* TrackpadGesture.swift in Sources */,
 				11A0649D62027BC71D9E0117 /* MetricProvider.swift in Sources */,
 				7452CFE6E60BCDA12CF8D621 /* MetricStore.swift in Sources */,
 				4F5FDE1E5AD15B4F82D2EE56 /* NetworkProvider.swift in Sources */,
@@ -322,7 +336,9 @@
 				99D40236025F7E66D1B064BB /* SMCSensorProvider.swift in Sources */,
 				0D8B9D5DD4E0F0D1D2732F4C /* SettingsView.swift in Sources */,
 				A3BA1E75AFB38BE41994AF2D /* TopProcessesView.swift in Sources */,
+				A5AA3FABF6888E51401A96EC /* EdgeControls.swift in Sources */,
 				798F5D7DE08A9641821E7388 /* StatusBarController.swift in Sources */,
+				16E2662949CDB4743DAC8B64 /* TrackpadController.swift in Sources */,
 				0B2CE0D428050CF0D5BD7C00 /* sakapakaApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

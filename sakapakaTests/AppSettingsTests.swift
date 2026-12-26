@@ -10,6 +10,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.samplingIntervalSeconds, 1)
         XCTAssertEqual(settings.temperatureUnit, .celsius)
         XCTAssertFalse(settings.launchAtLogin)
+        XCTAssertTrue(settings.edgeScrollEnabled)
     }
 
     func testMenuBarPresetsMapToExpectedMetrics() {
@@ -55,16 +56,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(store.settings.temperatureUnit, .fahrenheit)
         XCTAssertEqual(store.settings.menuBarPreset, .custom)
         XCTAssertTrue(store.settings.launchAtLogin)
+        XCTAssertTrue(store.settings.edgeScrollEnabled)
 
         var edited = store.settings
         edited.menuBarPreset = .thermal
+        edited.edgeScrollEnabled = false
         store.update(edited)
         let reloaded = AppSettingsStore(storage: .userDefaults(defaults, key: key))
         XCTAssertEqual(reloaded.settings, store.settings)
         XCTAssertEqual(reloaded.settings.menuMetrics, [.temperature, .fan, .power])
         let data = try XCTUnwrap(defaults.data(forKey: key))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(fields.keys), ["visibleMenuMetrics", "menuBarPreset", "samplingIntervalSeconds", "temperatureUnit", "launchAtLogin"])
+        XCTAssertEqual(Set(fields.keys), ["visibleMenuMetrics", "menuBarPreset", "samplingIntervalSeconds", "temperatureUnit", "launchAtLogin", "edgeScrollEnabled"])
+        XCTAssertFalse(reloaded.settings.edgeScrollEnabled)
         edited = reloaded.settings
         edited.menuBarPreset = .custom
         reloaded.update(edited)

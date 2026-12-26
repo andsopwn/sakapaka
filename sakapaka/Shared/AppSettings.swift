@@ -56,6 +56,7 @@ struct AppSettings: Codable, Equatable {
     var samplingIntervalSeconds: TimeInterval
     var temperatureUnit: TemperatureUnit
     var launchAtLogin: Bool
+    var edgeScrollEnabled = true
 
     var menuMetrics: [MetricKind] {
         menuBarPreset == .custom ? visibleMenuMetrics : menuBarPreset.visibleMetrics
@@ -93,5 +94,7 @@ extension AppSettings {
             ?? Self.default.temperatureUnit
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin)
             ?? Self.default.launchAtLogin
+        edgeScrollEnabled = try container.decodeIfPresent(Bool.self, forKey: .edgeScrollEnabled)
+            ?? Self.default.edgeScrollEnabled
     }
 }

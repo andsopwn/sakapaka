@@ -6,7 +6,7 @@ struct sakapakaApp: App {
 
     var body: some Scene {
         Settings {
-            SettingsView(settingsStore: appDelegate.settingsStore)
+            SettingsView(settingsStore: appDelegate.settingsStore, trackpad: appDelegate.trackpad)
         }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settingsStore: AppSettingsStore
+    @ObservedObject var trackpad: TrackpadController
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @ObservedObject private var updater = AppUpdater.shared
@@ -33,6 +34,32 @@ struct SettingsView: View {
                 } else {
                     Text(settingsStore.settings.menuMetrics.map(\.displayName).joined(separator: " · "))
                         .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Trackpad") {
+                Toggle("⌘ + two-finger edge scroll", isOn: binding(\.edgeScrollEnabled))
+                    .toggleStyle(.switch)
+                    .accessibilityLabel("Command and two-finger edge scroll")
+                if settingsStore.settings.edgeScrollEnabled {
+                    HStack {
+                        Label("Left · Brightness", systemImage: "sun.max")
+                        Spacer()
+                        Label("Right · Volume", systemImage: "speaker.wave.2")
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
+                    if trackpad.status == .needsAccess {
+                        HStack {
+                            Text("Allow sakapaka in Accessibility to use gestures across apps.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Allow Access…") { trackpad.requestAccess() }
+                        }
+                    } else if trackpad.status == .unavailable {
+                        LabeledContent("Couldn’t start trackpad controls") {
+                            Button("Retry") { trackpad.configure(enabled: true) }
+                        }
+                    }
                 }
             }
 
@@ -77,11 +104,16 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 500)
-        .onAppear { loginStatus = SMAppService.mainApp.status }
+        .frame(width: 460, height: 640)
+        .onAppear { refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            loginStatus = SMAppService.mainApp.status
+            refreshStatus()
         }
+    }
+
+    private func refreshStatus() {
+        loginStatus = SMAppService.mainApp.status
+        trackpad.configure(enabled: settingsStore.settings.edgeScrollEnabled)
     }
 
     private var intervalChoices: [Double] {
